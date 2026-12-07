@@ -32,5 +32,6 @@
     <ClInclude Include="ILogObserver.h"><Filter>Файлы заголовков</Filter></ClInclude>
     <ClInclude Include="LogMediator.h"><Filter>Файлы заголовков</Filter></ClInclude>
     <ClInclude Include="LoggingProxy.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="LogErrorReporter.h"><Filter>Файлы заголовков</Filter></ClInclude>
   </ItemGroup>
 </Project>

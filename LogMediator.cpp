@@ -1,5 +1,7 @@
 #include "LogMediator.h"
+#include "LogErrorReporter.h"
 #include <algorithm>
+#include <exception>
 bool LogMediator::subscribe(const std::shared_ptr<ILogObserver>& observer)
 {
     if (!observer) return false;
@@ -16,5 +18,19 @@ void LogMediator::notify(const LogEvent& event)
 {
     std::vector<std::shared_ptr<ILogObserver>> copy;
     { std::lock_guard<std::mutex> lock(mutex); for (auto it = observers.begin(); it != observers.end();) { auto item = it->lock(); if (!item) it = observers.erase(it); else { copy.push_back(std::move(item)); ++it; } } }
-    for (const auto& item : copy) item->on_log_event(event);
+    for (const auto& item : copy)
+    {
+        try
+        {
+            item->on_log_event(event);
+        }
+        catch (const std::exception& error)
+        {
+            report_log_error("LogMediator observer", error.what());
+        }
+        catch (...)
+        {
+            report_log_error("LogMediator observer", "unknown observer exception");
+        }
+    }
 }
