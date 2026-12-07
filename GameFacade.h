@@ -6,6 +6,7 @@
 
 #include "CommandChain.h"
 #include "CommandHistory.h"
+#include "CommandRequest.h"
 #include "LoggingProxy.h"
 
 class Game;
@@ -26,7 +27,10 @@ private:
 public:
     GameFacade(Game& game, std::shared_ptr<GameEventLog> event_log);
 
-    bool execute_line(const std::string& line, std::ostream& output);
+    // Parser-only: factories bind Game references but do not query game state.
+    CommandRequest prepare_command(const std::string& line) const;
+
+    bool execute_command(CommandRequest request, std::ostream& output);
 
     std::size_t get_history_size() const;
 };

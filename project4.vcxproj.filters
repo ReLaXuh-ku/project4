@@ -22,6 +22,9 @@
     <ClCompile Include="Loggers.cpp"><Filter>Исходные файлы</Filter></ClCompile>
     <ClCompile Include="LogMediator.cpp"><Filter>Исходные файлы</Filter></ClCompile>
     <ClCompile Include="LoggingProxy.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="InputThread.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="CommandThread.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="GameThread.cpp"><Filter>Исходные файлы</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="LogEvent.h"><Filter>Файлы заголовков</Filter></ClInclude>
@@ -33,5 +36,10 @@
     <ClInclude Include="LogMediator.h"><Filter>Файлы заголовков</Filter></ClInclude>
     <ClInclude Include="LoggingProxy.h"><Filter>Файлы заголовков</Filter></ClInclude>
     <ClInclude Include="LogErrorReporter.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="ThreadSafeQueue.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="CommandRequest.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="InputThread.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="CommandThread.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="GameThread.h"><Filter>Файлы заголовков</Filter></ClInclude>
   </ItemGroup>
 </Project>

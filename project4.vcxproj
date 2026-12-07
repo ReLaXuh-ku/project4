@@ -146,6 +146,9 @@
     <ClCompile Include="GameEventLog.cpp" />
     <ClCompile Include="GameFacade.cpp" />
     <ClCompile Include="GameMediator.cpp" />
+    <ClCompile Include="InputThread.cpp" />
+    <ClCompile Include="CommandThread.cpp" />
+    <ClCompile Include="GameThread.cpp" />
     <ClCompile Include="HealCommand.cpp" />
     <ClCompile Include="Healer.cpp" />
     <ClCompile Include="Hospital.cpp" />
@@ -190,6 +193,11 @@
     <ClInclude Include="LogMediator.h" />
     <ClInclude Include="LoggingProxy.h" />
     <ClInclude Include="LogErrorReporter.h" />
+    <ClInclude Include="ThreadSafeQueue.h" />
+    <ClInclude Include="CommandRequest.h" />
+    <ClInclude Include="InputThread.h" />
+    <ClInclude Include="CommandThread.h" />
+    <ClInclude Include="GameThread.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

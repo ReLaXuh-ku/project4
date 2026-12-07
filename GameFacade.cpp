@@ -291,98 +291,185 @@ void GameFacade::print_status(std::ostream& output) const
         << command_history.get_size() << '\n';
 }
 
-bool GameFacade::execute_line(const std::string& line, std::ostream& output)
+CommandRequest GameFacade::prepare_command(const std::string& line) const
 {
+    CommandRequest request;
+    request.input_line = line;
     const std::vector<std::string> arguments = tokenize(line);
     if (arguments.empty())
     {
-        return false;
+        request.type = CommandRequestType::ignored;
+        return request;
     }
 
     if (arguments[0] == "help")
     {
-        print_help(output);
-        return true;
+        request.type = CommandRequestType::help;
+        return request;
     }
-
-    game.get_log_mediator().notify(LogEvent(
-        LogLevel::info, LogSource::user, "Command received: " + line));
-
     if (arguments[0] == "status")
     {
-        print_status(output);
-        return true;
+        request.type = CommandRequestType::status;
+        return request;
     }
-
     if (arguments[0] == "log")
     {
+        request.type = CommandRequestType::log;
+        return request;
+    }
+    if ((arguments[0] == "quit" || arguments[0] == "exit") &&
+        arguments.size() == 1)
+    {
+        request.type = CommandRequestType::quit;
+        return request;
+    }
+    if (arguments[0] == "log-format")
+    {
+        if (arguments.size() == 2)
+        {
+            request.type = CommandRequestType::log_format;
+            request.argument = arguments[1];
+        }
+        else
+        {
+            request.error_message = "Usage: log-format <text|json|csv>";
+        }
+        return request;
+    }
+    if (arguments[0] == "log-sink")
+    {
+        if ((arguments.size() >= 2 &&
+                (arguments[1] == "console" || arguments[1] == "null")) ||
+            (arguments.size() == 3 && arguments[1] == "file" &&
+                !arguments[2].empty()))
+        {
+            request.type = CommandRequestType::log_sink;
+            request.argument = arguments[1];
+            if (arguments[1] == "file")
+            {
+                request.argument += "\n" + arguments[2];
+            }
+        }
+        else
+        {
+            request.error_message = "Usage: log-sink <console|null|file> [path]";
+        }
+        return request;
+    }
+
+    request.command = command_chain.create_command(game, arguments);
+    if (request.command == nullptr)
+    {
+        request.error_message = "Unknown command or invalid arguments. Type 'help'.";
+        return request;
+    }
+    request.type = CommandRequestType::game_command;
+    return request;
+}
+
+bool GameFacade::execute_command(CommandRequest request, std::ostream& output)
+{
+    if (request.type == CommandRequestType::quit)
+    {
+        return false;
+    }
+
+    if (request.type != CommandRequestType::help)
+    {
+        game.get_log_mediator().notify(LogEvent(
+            LogLevel::info, LogSource::user,
+            "Command received: " + request.input_line));
+    }
+
+    switch (request.type)
+    {
+    case CommandRequestType::ignored:
+        return true;
+    case CommandRequestType::help:
+        print_help(output);
+        return true;
+    case CommandRequestType::status:
+        print_status(output);
+        return true;
+    case CommandRequestType::log:
         if (event_log != nullptr)
         {
             event_log->print(output);
         }
         return true;
-    }
-
-    if (arguments[0] == "log-format" && arguments.size() == 2)
-    {
+    case CommandRequestType::log_format:
         try
         {
-            logging_proxy->set_formatter(FormatterFactory::create(arguments[1]));
+            logging_proxy->set_formatter(FormatterFactory::create(request.argument));
             game.get_log_mediator().notify(LogEvent(LogLevel::info, LogSource::user,
-                "Logging formatter changed to " + arguments[1]));
+                "Logging formatter changed to " + request.argument));
             output << "Logging format changed.\n";
-            return true;
         }
         catch (const std::exception& error)
         {
             output << error.what() << '\n';
             game.get_log_mediator().notify(LogEvent(LogLevel::error, LogSource::user,
                 "Could not change logging formatter: " + std::string(error.what())));
-            return false;
         }
-    }
-    if (arguments[0] == "log-sink" && arguments.size() >= 2)
+        return true;
+    case CommandRequestType::log_sink:
     {
         try
         {
-            if (arguments[1] == "console") logging_proxy->set_logger(std::make_unique<ConsoleLogger>(std::clog));
-            else if (arguments[1] == "null") logging_proxy->set_logger(std::make_unique<NullLogger>());
-            else if (arguments[1] == "file" && arguments.size() == 3) logging_proxy->set_logger(std::make_unique<FileLogger>(arguments[2]));
-            else throw std::invalid_argument("Usage: log-sink <console|null|file> [path]");
+            const std::size_t separator = request.argument.find('\n');
+            const std::string sink = request.argument.substr(0, separator);
+            if (sink == "console")
+            {
+                logging_proxy->set_logger(std::make_unique<ConsoleLogger>(std::clog));
+            }
+            else if (sink == "null")
+            {
+                logging_proxy->set_logger(std::make_unique<NullLogger>());
+            }
+            else if (sink == "file" && separator != std::string::npos)
+            {
+                logging_proxy->set_logger(std::make_unique<FileLogger>(
+                    request.argument.substr(separator + 1)));
+            }
+            else
+            {
+                throw std::invalid_argument("Usage: log-sink <console|null|file> [path]");
+            }
             game.get_log_mediator().notify(LogEvent(LogLevel::info, LogSource::user,
-                "Logging sink changed to " + arguments[1]));
+                "Logging sink changed to " + sink));
             output << "Logging sink changed.\n";
-            return true;
         }
         catch (const std::exception& error)
         {
             output << error.what() << '\n';
             game.get_log_mediator().notify(LogEvent(LogLevel::error, LogSource::user,
                 "Could not change logging sink: " + std::string(error.what())));
-            return false;
         }
+        return true;
+    }
+    case CommandRequestType::invalid:
+        output << (request.error_message.empty()
+            ? "Unknown command or invalid arguments. Type 'help'."
+            : request.error_message) << '\n';
+        return true;
+    case CommandRequestType::game_command:
+        break;
+    case CommandRequestType::quit:
+        return false;
     }
 
     const std::vector<int> previous_units = game.get_unit_ids();
     const std::vector<int> previous_buildings = game.get_building_ids();
-
-    std::unique_ptr<Command> command =
-        command_chain.create_command(game, arguments);
-
-    if (command == nullptr)
-    {
-        output << "Unknown command or invalid arguments. Type 'help'.\n";
-        return false;
-    }
-
-    if (!command->execute())
+    std::unique_ptr<Command> command = std::move(request.command);
+    if (!command || !command->execute())
     {
         output << "Action rejected by game rules.\n";
-        return false;
+        return true;
     }
 
     game.get_log_mediator().notify(LogEvent(
-        command->get_log_level(), LogSource::user, "Command executed: " + line));
+        command->get_log_level(), LogSource::user,
+        "Command executed: " + request.input_line));
 
     const std::vector<int> current_units = game.get_unit_ids();
     const std::vector<int> current_buildings = game.get_building_ids();
