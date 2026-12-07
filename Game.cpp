@@ -1,0 +1,1232 @@
+#include "Game.h"
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <optional>
+#include <utility>
+
+#include "Barracks.h"
+#include "Base.h"
+#include "BaseFactory.h"
+#include "Building.h"
+#include "BuildingFactories.h"
+#include "EventType.h"
+#include "GameEvent.h"
+#include "Hospital.h"
+#include "Laboratory.h"
+#include "NeutralObject.h"
+#include "PlayerUpgrades.h"
+#include "Spy.h"
+#include "Unit.h"
+#include "UnitFactories.h"
+#include "Warehouse.h"
+#include "Worker.h"
+
+class Game::EventRelay : public Observer
+{
+private:
+    Game& game;
+
+public:
+    explicit EventRelay(Game& game)
+        : game(game)
+    {
+    }
+
+    void on_game_event(const GameEvent& event) override
+    {
+        game.handle_game_event(event);
+    }
+};
+
+namespace
+{
+    constexpr int invalid_object_id = 0;
+
+    bool same_side(bool first_is_player, bool second_is_player)
+    {
+        return first_is_player == second_is_player;
+    }
+
+    bool is_gathering_task(WorkerTaskType task)
+    {
+        return task == WorkerTaskType::gathering_wood ||
+            task == WorkerTaskType::gathering_stone;
+    }
+}
+
+Game::Game()
+    : Game(Field::default_width, Field::default_height)
+{
+}
+
+Game::Game(int width, int height)
+    : mediator(),
+    field(width, height),
+    bases(),
+    next_object_id(1),
+    units(),
+    buildings(),
+    unit_factories(),
+    building_factories(),
+    base_factory(std::make_unique<BaseFactory>()),
+    event_relay(std::make_shared<EventRelay>(*this))
+{
+    unit_factories.emplace(
+        UnitType::bruiser,
+        std::make_unique<BruiserFactory>()
+    );
+    unit_factories.emplace(
+        UnitType::soldier,
+        std::make_unique<SoldierFactory>()
+    );
+    unit_factories.emplace(
+        UnitType::spy,
+        std::make_unique<SpyFactory>()
+    );
+    unit_factories.emplace(
+        UnitType::worker,
+        std::make_unique<WorkerFactory>()
+    );
+    unit_factories.emplace(
+        UnitType::healer,
+        std::make_unique<HealerFactory>()
+    );
+    unit_factories.emplace(
+        UnitType::cannoneer,
+        std::make_unique<CannoneerFactory>()
+    );
+    unit_factories.emplace(
+        UnitType::samurai,
+        std::make_unique<SamuraiFactory>()
+    );
+
+    building_factories.emplace(
+        BuildingType::barracks,
+        std::make_unique<BarracksFactory>()
+    );
+    building_factories.emplace(
+        BuildingType::warehouse,
+        std::make_unique<WarehouseFactory>()
+    );
+    building_factories.emplace(
+        BuildingType::hospital,
+        std::make_unique<HospitalFactory>()
+    );
+    building_factories.emplace(
+        BuildingType::laboratory,
+        std::make_unique<LaboratoryFactory>()
+    );
+
+    mediator.subscribe(event_relay);
+}
+
+Game::~Game()
+{
+    if (event_relay != nullptr)
+    {
+        mediator.unsubscribe(event_relay.get());
+        event_relay.reset();
+    }
+}
+
+std::size_t Game::side_index(bool is_player)
+{
+    return is_player ? 1U : 0U;
+}
+
+int Game::allocate_object_id()
+{
+    if (next_object_id <= 0)
+    {
+        return invalid_object_id;
+    }
+
+    const int object_id = next_object_id;
+
+    if (next_object_id == (std::numeric_limits<int>::max)())
+    {
+        next_object_id = invalid_object_id;
+    }
+    else
+    {
+        ++next_object_id;
+    }
+
+    return object_id;
+}
+
+std::shared_ptr<Unit> Game::find_unit(int unit_id) const
+{
+    const auto iterator = units.find(unit_id);
+
+    if (iterator == units.end())
+    {
+        return nullptr;
+    }
+
+    return iterator->second.lock();
+}
+
+std::shared_ptr<Building> Game::find_building(int building_id) const
+{
+    const auto iterator = buildings.find(building_id);
+
+    if (iterator == buildings.end())
+    {
+        return nullptr;
+    }
+
+    return iterator->second.lock();
+}
+
+std::shared_ptr<Base> Game::find_base(bool is_player) const
+{
+    return bases[side_index(is_player)];
+}
+
+std::shared_ptr<Base> Game::find_base_for_building(
+    const Building& building
+) const
+{
+    return find_base(building.is_player_building());
+}
+
+bool Game::register_unit(
+    const std::shared_ptr<Unit>& unit,
+    const std::shared_ptr<Base>& owner_base
+)
+{
+    if (unit == nullptr ||
+        owner_base == nullptr ||
+        unit->object_id != invalid_object_id)
+    {
+        return false;
+    }
+
+    const int object_id = allocate_object_id();
+
+    if (object_id == invalid_object_id)
+    {
+        return false;
+    }
+
+    unit->object_id = object_id;
+
+    if (!owner_base->register_unit(object_id))
+    {
+        unit->object_id = invalid_object_id;
+        return false;
+    }
+
+    units.emplace(object_id, unit);
+
+    GameEvent event(
+        EventType::unit_created,
+        unit->get_type(),
+        unit->is_player_unit(),
+        unit->get_position(),
+        object_id
+    );
+    mediator.notify(event);
+
+    return true;
+}
+
+void Game::handle_game_event(const GameEvent& event)
+{
+    if (event.type == EventType::unit_died && event.unit_id.has_value())
+    {
+        remove_unit_from_field(event);
+        return;
+    }
+
+    if (event.type == EventType::building_destroyed &&
+        event.building_id.has_value())
+    {
+        remove_building_from_field(event);
+    }
+}
+
+void Game::remove_unit_from_field(const GameEvent& event)
+{
+    if (!event.unit_id.has_value())
+    {
+        return;
+    }
+
+    std::shared_ptr<Unit> unit = find_unit(event.unit_id.value());
+    FieldCell* cell = field.get_cell(event.position);
+
+    if (unit != nullptr &&
+        cell != nullptr &&
+        cell->get_unit() != nullptr &&
+        cell->get_unit().get() == unit.get() &&
+        cell->get_unit()->get_object_id() == event.unit_id.value())
+    {
+        cell->remove_unit();
+    }
+
+    units.erase(event.unit_id.value());
+}
+
+void Game::remove_building_from_field(const GameEvent& event)
+{
+    if (!event.building_id.has_value())
+    {
+        return;
+    }
+
+    std::shared_ptr<Building> building =
+        find_building(event.building_id.value());
+    FieldCell* cell = field.get_cell(event.position);
+
+    if (building != nullptr &&
+        cell != nullptr &&
+        cell->get_building() != nullptr &&
+        cell->get_building().get() == building.get() &&
+        cell->get_building()->get_object_id() == event.building_id.value())
+    {
+        cell->remove_building();
+    }
+
+    if (building != nullptr && building->get_type() == BuildingType::base)
+    {
+        bases[side_index(building->is_player_building())].reset();
+    }
+
+    buildings.erase(event.building_id.value());
+}
+
+UnitFactory* Game::get_unit_factory(UnitType type) const
+{
+    const auto iterator = unit_factories.find(type);
+    return iterator == unit_factories.end() ? nullptr : iterator->second.get();
+}
+
+BuildingFactory* Game::get_building_factory(BuildingType type) const
+{
+    const auto iterator = building_factories.find(type);
+    return iterator == building_factories.end()
+        ? nullptr
+        : iterator->second.get();
+}
+
+int Game::create_base(COORD position, bool is_player)
+{
+    const std::size_t owner_index = side_index(is_player);
+
+    if (bases[owner_index] != nullptr ||
+        !field.is_valid_position(position))
+    {
+        return invalid_object_id;
+    }
+
+    FieldCell* base_cell = field.get_cell(position);
+
+    if (base_cell == nullptr || !base_cell->can_place_building())
+    {
+        return invalid_object_id;
+    }
+
+    std::shared_ptr<Base> new_base =
+        base_factory->create_base(mediator, position, is_player);
+
+    if (new_base == nullptr ||
+        !field.place_building(position, new_base))
+    {
+        if (new_base != nullptr)
+        {
+            mediator.unsubscribe(new_base.get());
+        }
+        return invalid_object_id;
+    }
+
+    const int base_id = allocate_object_id();
+
+    if (base_id == invalid_object_id)
+    {
+        base_cell->remove_building();
+        mediator.unsubscribe(new_base.get());
+        return invalid_object_id;
+    }
+
+    new_base->object_id = base_id;
+    bases[owner_index] = new_base;
+    buildings.emplace(base_id, new_base);
+
+    // BaseFactory creates a level-one active base for a new game.
+    // The two initial units are placed and registered below.
+    const std::array<COORD, 4> directions =
+    {
+        COORD{ -1, 0 },
+        COORD{ 1, 0 },
+        COORD{ 0, -1 },
+        COORD{ 0, 1 }
+    };
+
+    std::array<UnitType, 2> initial_types =
+    {
+        UnitType::bruiser,
+        UnitType::worker
+    };
+    std::array<COORD, 2> spawn_positions{};
+    std::size_t found_positions = 0;
+
+    for (const COORD& direction : directions)
+    {
+        const int x = static_cast<int>(position.X) + direction.X;
+        const int y = static_cast<int>(position.Y) + direction.Y;
+        const COORD candidate =
+        {
+            static_cast<SHORT>(x),
+            static_cast<SHORT>(y)
+        };
+
+        if (!field.is_valid_position(candidate))
+        {
+            continue;
+        }
+
+        FieldCell* cell = field.get_cell(candidate);
+
+        if (cell == nullptr || !cell->can_place_unit())
+        {
+            continue;
+        }
+
+        UnitFactory* factory = get_unit_factory(initial_types[found_positions]);
+        if (factory == nullptr)
+        {
+            break;
+        }
+
+        PlayerUpgrades upgrades;
+        std::shared_ptr<Unit> probe = factory->create_unit(
+            mediator,
+            candidate,
+            is_player,
+            upgrades
+        );
+
+        if (probe == nullptr || !cell->get_terrain().can_enter(*probe))
+        {
+            continue;
+        }
+
+        spawn_positions[found_positions] = candidate;
+        ++found_positions;
+
+        if (found_positions == initial_types.size())
+        {
+            break;
+        }
+    }
+
+    if (found_positions != initial_types.size())
+    {
+        base_cell->remove_building();
+        buildings.erase(base_id);
+        bases[owner_index].reset();
+        mediator.unsubscribe(new_base.get());
+        return invalid_object_id;
+    }
+
+    std::vector<std::shared_ptr<Unit>> created_units;
+
+    for (std::size_t index = 0; index < initial_types.size(); ++index)
+    {
+        UnitFactory* factory = get_unit_factory(initial_types[index]);
+        PlayerUpgrades upgrades;
+
+        std::shared_ptr<Unit> unit = factory->create_unit(
+            mediator,
+            spawn_positions[index],
+            is_player,
+            upgrades
+        );
+
+        if (unit == nullptr ||
+            !field.place_unit(spawn_positions[index], unit) ||
+            !register_unit(unit, new_base))
+        {
+            FieldCell* failed_cell = field.get_cell(spawn_positions[index]);
+            if (failed_cell != nullptr && failed_cell->get_unit() == unit)
+            {
+                failed_cell->remove_unit();
+            }
+
+            for (const std::shared_ptr<Unit>& created_unit : created_units)
+            {
+                FieldCell* created_cell =
+                    field.get_cell(created_unit->get_position());
+                if (created_cell != nullptr &&
+                    created_cell->get_unit() == created_unit)
+                {
+                    created_cell->remove_unit();
+                }
+                units.erase(created_unit->get_object_id());
+            }
+
+            base_cell->remove_building();
+            buildings.erase(base_id);
+            bases[owner_index].reset();
+            mediator.unsubscribe(new_base.get());
+            return invalid_object_id;
+        }
+
+        created_units.push_back(unit);
+    }
+
+    return base_id;
+}
+
+int Game::create_unit(
+    int producer_building_id,
+    UnitType type,
+    COORD spawn_position
+)
+{
+    std::shared_ptr<Building> producer = find_building(producer_building_id);
+
+    if (producer == nullptr ||
+        !producer->is_alive() ||
+        !producer->is_completed() ||
+        !field.is_valid_position(spawn_position))
+    {
+        return invalid_object_id;
+    }
+
+    std::shared_ptr<Base> owner_base = find_base_for_building(*producer);
+
+    if (owner_base == nullptr || !owner_base->has_unit_capacity())
+    {
+        return invalid_object_id;
+    }
+
+    bool can_produce_type = false;
+    if (auto barracks = std::dynamic_pointer_cast<Barracks>(producer))
+    {
+        can_produce_type = barracks->can_produce_unit(type);
+    }
+    else if (auto laboratory =
+        std::dynamic_pointer_cast<Laboratory>(producer))
+    {
+        can_produce_type = laboratory->can_produce_unit(type);
+    }
+
+    if (!can_produce_type)
+    {
+        return invalid_object_id;
+    }
+
+    UnitFactory* factory = get_unit_factory(type);
+    FieldCell* cell = field.get_cell(spawn_position);
+
+    if (factory == nullptr ||
+        cell == nullptr ||
+        !cell->can_place_unit())
+    {
+        return invalid_object_id;
+    }
+
+    PlayerUpgrades upgrades;
+    for (const auto& entry : buildings)
+    {
+        std::shared_ptr<Building> owned_building = entry.second.lock();
+        std::shared_ptr<Laboratory> laboratory =
+            std::dynamic_pointer_cast<Laboratory>(owned_building);
+        if (laboratory != nullptr &&
+            laboratory->is_alive() &&
+            same_side(
+                laboratory->is_player_building(),
+                producer->is_player_building()
+            ))
+        {
+            upgrades.unit_health_bonus = (std::max)(
+                upgrades.unit_health_bonus,
+                laboratory->get_unit_health_bonus()
+            );
+        }
+    }
+
+    std::shared_ptr<Unit> unit = factory->create_unit(
+        mediator,
+        spawn_position,
+        producer->is_player_building(),
+        upgrades
+    );
+
+    if (unit == nullptr ||
+        !cell->get_terrain().can_enter(*unit) ||
+        !field.place_unit(spawn_position, unit))
+    {
+        return invalid_object_id;
+    }
+
+    if (!register_unit(unit, owner_base))
+    {
+        cell->remove_unit();
+        return invalid_object_id;
+    }
+
+    return unit->get_object_id();
+}
+
+bool Game::move_unit(int unit_id, COORD target_position)
+{
+    std::shared_ptr<Unit> unit = find_unit(unit_id);
+
+    if (unit == nullptr || !unit->is_alive())
+    {
+        return false;
+    }
+
+    return field.move_unit(unit->get_position(), target_position);
+}
+
+bool Game::attack(int attacker_id, int target_id)
+{
+    std::shared_ptr<Unit> attacker = find_unit(attacker_id);
+
+    if (attacker == nullptr || !attacker->is_alive())
+    {
+        return false;
+    }
+
+    std::shared_ptr<Unit> target_unit = find_unit(target_id);
+    std::shared_ptr<Building> target_building = nullptr;
+    ICombatTarget* target = nullptr;
+    bool target_is_player = false;
+
+    if (target_unit != nullptr)
+    {
+        target = target_unit.get();
+        target_is_player = target_unit->is_player_unit();
+    }
+    else
+    {
+        target_building = find_building(target_id);
+        if (target_building != nullptr)
+        {
+            target = target_building.get();
+            target_is_player = target_building->is_player_building();
+        }
+    }
+
+    if (target == nullptr ||
+        target->get_health_value() <= 0 ||
+        same_side(attacker->is_player_unit(), target_is_player) ||
+        !attacker->can_attack(target->get_position()))
+    {
+        return false;
+    }
+
+    if (auto spy = std::dynamic_pointer_cast<Spy>(attacker))
+    {
+        if (dynamic_cast<IResourceContainer*>(target) == nullptr)
+        {
+            return false;
+        }
+
+        return spy->steal_resources(*target) > 0;
+    }
+
+    if (attacker->get_type() == UnitType::worker ||
+        attacker->get_type() == UnitType::healer ||
+        attacker->get_attack_value() <= 0)
+    {
+        return false;
+    }
+
+    attacker->execute_action(*target);
+
+    if (target_unit != nullptr && !target_unit->is_alive())
+    {
+        GameEvent event(
+            EventType::unit_killed,
+            target_unit->get_type(),
+            target_unit->is_player_unit(),
+            target_unit->get_position(),
+            target_unit->get_object_id(),
+            attacker->get_type(),
+            attacker->is_player_unit(),
+            attacker->get_object_id()
+        );
+        mediator.notify(event);
+    }
+
+    return true;
+}
+
+int Game::build_building(
+    BuildingType type,
+    int worker_id,
+    COORD position,
+    const ResourceCost& cost,
+    int required_work
+)
+{
+    std::shared_ptr<Unit> worker_unit = find_unit(worker_id);
+    std::shared_ptr<Worker> worker =
+        std::dynamic_pointer_cast<Worker>(worker_unit);
+
+    if (worker == nullptr ||
+        !worker->is_alive() ||
+        worker->is_busy() ||
+        required_work <= 0 ||
+        !field.is_valid_position(position))
+    {
+        return invalid_object_id;
+    }
+
+    std::shared_ptr<Base> owner_base = find_base(worker->is_player_unit());
+    FieldCell* cell = field.get_cell(position);
+    BuildingFactory* factory = get_building_factory(type);
+
+    if (owner_base == nullptr ||
+        !owner_base->has_building_capacity() ||
+        cell == nullptr ||
+        !cell->can_place_building() ||
+        factory == nullptr ||
+        !cost.can_pay(owner_base->get_storage()))
+    {
+        return invalid_object_id;
+    }
+
+    std::shared_ptr<Building> building = factory->create_building(
+        mediator,
+        position,
+        worker->is_player_unit()
+    );
+
+    if (building == nullptr ||
+        !worker->start_building(position, required_work))
+    {
+        return invalid_object_id;
+    }
+
+    const int wood_paid = cost.get_wood_cost();
+    const int stone_paid = cost.get_stone_cost();
+
+    if (!cost.try_pay(owner_base->get_storage()))
+    {
+        worker->cancel_task();
+        return invalid_object_id;
+    }
+
+    if (!field.place_building(position, building))
+    {
+        worker->cancel_task();
+        owner_base->add_resource(ResourceType::wood, wood_paid);
+        owner_base->add_resource(ResourceType::stone, stone_paid);
+        return invalid_object_id;
+    }
+
+    const int building_id = allocate_object_id();
+
+    if (building_id == invalid_object_id)
+    {
+        cell->remove_building();
+        worker->cancel_task();
+        owner_base->add_resource(ResourceType::wood, wood_paid);
+        owner_base->add_resource(ResourceType::stone, stone_paid);
+        return invalid_object_id;
+    }
+
+    building->object_id = building_id;
+
+    if (!building->start_construction(required_work))
+    {
+        cell->remove_building();
+        worker->cancel_task();
+        owner_base->add_resource(ResourceType::wood, wood_paid);
+        owner_base->add_resource(ResourceType::stone, stone_paid);
+        return invalid_object_id;
+    }
+
+    buildings.emplace(building_id, building);
+
+    if (type == BuildingType::warehouse)
+    {
+        owner_base->add_warehouse(
+            std::dynamic_pointer_cast<Warehouse>(building)
+        );
+    }
+
+    return building_id;
+}
+
+bool Game::upgrade_building(
+    int building_id,
+    int worker_id,
+    const ResourceCost& cost,
+    int required_work
+)
+{
+    std::shared_ptr<Building> building = find_building(building_id);
+    std::shared_ptr<Worker> worker =
+        std::dynamic_pointer_cast<Worker>(find_unit(worker_id));
+
+    if (building == nullptr ||
+        worker == nullptr ||
+        !building->is_alive() ||
+        !worker->is_alive() ||
+        worker->is_busy() ||
+        !same_side(
+            building->is_player_building(),
+            worker->is_player_unit()
+        ) ||
+        required_work <= 0)
+    {
+        return false;
+    }
+
+    std::shared_ptr<Base> owner_base =
+        find_base_for_building(*building);
+
+    if (owner_base == nullptr ||
+        !cost.can_pay(owner_base->get_storage()))
+    {
+        return false;
+    }
+
+    const int wood_paid = cost.get_wood_cost();
+    const int stone_paid = cost.get_stone_cost();
+    const COORD target = building->get_position();
+
+    if (!worker->start_upgrading(target, required_work))
+    {
+        return false;
+    }
+
+    if (!cost.try_pay(owner_base->get_storage()))
+    {
+        worker->cancel_task();
+        return false;
+    }
+
+    if (!building->start_upgrade(required_work))
+    {
+        worker->cancel_task();
+        owner_base->add_resource(ResourceType::wood, wood_paid);
+        owner_base->add_resource(ResourceType::stone, stone_paid);
+        return false;
+    }
+
+    return true;
+}
+
+bool Game::advance_worker_task(int worker_id, int work_amount)
+{
+    std::shared_ptr<Worker> worker =
+        std::dynamic_pointer_cast<Worker>(find_unit(worker_id));
+
+    if (worker == nullptr ||
+        !worker->is_alive() ||
+        !worker->is_busy() ||
+        work_amount <= 0)
+    {
+        return false;
+    }
+
+    const WorkerTaskType task = worker->get_current_task();
+
+    if (is_gathering_task(task))
+    {
+        const bool completed = worker->advance_task_progress(work_amount);
+        return !completed || worker->finish_task();
+    }
+
+    if (task != WorkerTaskType::building &&
+        task != WorkerTaskType::upgrading)
+    {
+        return false;
+    }
+
+    FieldCell* cell = field.get_cell(worker->get_task_target());
+
+    if (cell == nullptr || cell->get_building() == nullptr)
+    {
+        worker->cancel_task();
+        return false;
+    }
+
+    std::shared_ptr<Building> building = cell->get_building();
+
+    if (!building->is_alive() ||
+        !same_side(
+            building->is_player_building(),
+            worker->is_player_unit()
+        ))
+    {
+        worker->cancel_task();
+        return false;
+    }
+
+    int building_progress = 0;
+    int building_required = 0;
+
+    if (task == WorkerTaskType::building &&
+        building->get_state() == BuildingState::under_construction)
+    {
+        building_progress = building->construction_progress;
+        building_required = building->construction_required;
+    }
+    else if (task == WorkerTaskType::upgrading &&
+        building->get_state() == BuildingState::upgrading)
+    {
+        building_progress = building->upgrade_progress;
+        building_required = building->upgrade_required;
+    }
+    else
+    {
+        worker->cancel_task();
+        return false;
+    }
+
+    if (building_progress != worker->get_task_progress() ||
+        building_required != worker->get_required_progress())
+    {
+        return false;
+    }
+
+    if (task == WorkerTaskType::building)
+    {
+        building->advance_construction(work_amount);
+    }
+    else
+    {
+        building->advance_upgrade(work_amount);
+    }
+
+    const bool completed = worker->advance_task_progress(work_amount);
+
+    if (!completed)
+    {
+        return true;
+    }
+
+    const bool building_completed = task == WorkerTaskType::building
+        ? building->complete_construction()
+        : building->complete_upgrade();
+
+    if (!building_completed)
+    {
+        return false;
+    }
+
+    return worker->finish_task();
+}
+
+bool Game::start_gathering(
+    int worker_id,
+    ResourceType resource,
+    COORD target,
+    int required_work
+)
+{
+    std::shared_ptr<Worker> worker =
+        std::dynamic_pointer_cast<Worker>(find_unit(worker_id));
+
+    if (worker == nullptr ||
+        !worker->is_alive() ||
+        worker->is_busy() ||
+        !worker->has_free_capacity() ||
+        !field.is_valid_position(target))
+    {
+        return false;
+    }
+
+    return worker->start_gathering(resource, target, required_work);
+}
+
+int Game::collect_resource(
+    int worker_id,
+    ResourceType resource,
+    int amount
+)
+{
+    std::shared_ptr<Worker> worker =
+        std::dynamic_pointer_cast<Worker>(find_unit(worker_id));
+
+    if (worker == nullptr || !worker->is_alive())
+    {
+        return 0;
+    }
+
+    return worker->collect_resource(resource, amount);
+}
+
+bool Game::cancel_gathering(int worker_id)
+{
+    std::shared_ptr<Worker> worker =
+        std::dynamic_pointer_cast<Worker>(find_unit(worker_id));
+
+    if (worker == nullptr ||
+        !worker->is_alive() ||
+        !is_gathering_task(worker->get_current_task()))
+    {
+        return false;
+    }
+
+    return worker->cancel_task();
+}
+
+int Game::distribute_resources(int worker_id)
+{
+    std::shared_ptr<Worker> worker =
+        std::dynamic_pointer_cast<Worker>(find_unit(worker_id));
+
+    if (worker == nullptr || !worker->is_alive())
+    {
+        return 0;
+    }
+
+    std::shared_ptr<Base> owner_base = find_base(worker->is_player_unit());
+    if (owner_base == nullptr)
+    {
+        return 0;
+    }
+
+    return owner_base->distribute_resources(worker->get_storage());
+}
+
+bool Game::start_research(
+    int laboratory_id,
+    ResearchType type,
+    int required_work
+)
+{
+    std::shared_ptr<Laboratory> laboratory =
+        std::dynamic_pointer_cast<Laboratory>(find_building(laboratory_id));
+
+    if (laboratory == nullptr ||
+        !laboratory->is_alive() ||
+        find_base_for_building(*laboratory) == nullptr)
+    {
+        return false;
+    }
+
+    return laboratory->start_research(type, required_work);
+}
+
+bool Game::advance_research(int laboratory_id, int work_amount)
+{
+    std::shared_ptr<Laboratory> laboratory =
+        std::dynamic_pointer_cast<Laboratory>(find_building(laboratory_id));
+
+    if (laboratory == nullptr ||
+        !laboratory->is_alive() ||
+        !laboratory->is_researching() ||
+        work_amount <= 0)
+    {
+        return false;
+    }
+
+    laboratory->advance_research(work_amount);
+
+    if (laboratory->get_research_progress() >=
+        laboratory->get_research_required())
+    {
+        return laboratory->complete_research();
+    }
+
+    return true;
+}
+
+bool Game::heal(int hospital_id)
+{
+    std::shared_ptr<Hospital> hospital =
+        std::dynamic_pointer_cast<Hospital>(find_building(hospital_id));
+
+    if (hospital == nullptr ||
+        !hospital->is_alive() ||
+        hospital->get_state() != BuildingState::active)
+    {
+        return false;
+    }
+
+    int healer_count = 0;
+    int total_healer_attack = 0;
+
+    for (const auto& entry : units)
+    {
+        std::shared_ptr<Unit> unit = entry.second.lock();
+        if (unit != nullptr &&
+            unit->is_alive() &&
+            unit->get_type() == UnitType::healer &&
+            same_side(
+                unit->is_player_unit(),
+                hospital->is_player_building()
+            ))
+        {
+            ++healer_count;
+            total_healer_attack += unit->get_attack_value();
+        }
+    }
+
+    if (healer_count == 0)
+    {
+        return false;
+    }
+
+    const int healing = hospital->calculate_healing_from_total_attack(
+        total_healer_attack
+    );
+
+    if (healing <= 0)
+    {
+        return false;
+    }
+
+    std::shared_ptr<Unit> target;
+
+    for (const auto& entry : units)
+    {
+        std::shared_ptr<Unit> unit = entry.second.lock();
+        if (unit == nullptr ||
+            !unit->is_alive() ||
+            !same_side(
+                unit->is_player_unit(),
+                hospital->is_player_building()
+            ) ||
+            unit->get_health_value() >= unit->get_max_health_value())
+        {
+            continue;
+        }
+
+        if (target == nullptr ||
+            static_cast<long long>(unit->get_health_value()) *
+                target->get_max_health_value() <
+            static_cast<long long>(target->get_health_value()) *
+                unit->get_max_health_value())
+        {
+            target = unit;
+        }
+    }
+
+    if (target == nullptr)
+    {
+        return false;
+    }
+
+    target->take_healing(healing);
+    return true;
+}
+
+bool Game::interact_with_neutral_object(int unit_id)
+{
+    std::shared_ptr<Unit> unit = find_unit(unit_id);
+
+    if (unit == nullptr || !unit->is_alive())
+    {
+        return false;
+    }
+
+    std::shared_ptr<Base> owner_base = find_base(unit->is_player_unit());
+    FieldCell* cell = field.get_cell(unit->get_position());
+
+    if (owner_base == nullptr ||
+        cell == nullptr ||
+        cell->get_neutral_object() == nullptr ||
+        !cell->get_neutral_object()->is_active())
+    {
+        return false;
+    }
+
+    NeutralObject* object = cell->get_neutral_object().get();
+    const char symbol = object->get_symbol();
+    const InteractionContext context{ *unit, *owner_base };
+
+    if (!object->interact(context))
+    {
+        return false;
+    }
+
+    cell->remove_neutral_object();
+
+    GameEvent event(
+        EventType::neutral_object_interacted,
+        unit->is_player_unit(),
+        unit->get_position(),
+        unit->get_object_id(),
+        symbol
+    );
+    mediator.notify(event);
+
+    return true;
+}
+
+bool Game::place_neutral_object(
+    COORD position,
+    std::unique_ptr<NeutralObject> object
+)
+{
+    return field.place_neutral_object(position, std::move(object));
+}
+
+bool Game::subscribe_observer(const std::shared_ptr<Observer>& observer)
+{
+    return mediator.subscribe(observer);
+}
+
+void Game::unsubscribe_observer(const Observer* observer)
+{
+    mediator.unsubscribe(observer);
+}
+
+const Field& Game::get_field() const
+{
+    return field;
+}
+
+std::shared_ptr<Base> Game::get_base(bool is_player) const
+{
+    return find_base(is_player);
+}
+
+std::shared_ptr<Unit> Game::get_unit(int unit_id) const
+{
+    return find_unit(unit_id);
+}
+
+std::shared_ptr<Building> Game::get_building(int building_id) const
+{
+    return find_building(building_id);
+}
+
+std::vector<int> Game::get_unit_ids() const
+{
+    std::vector<int> ids;
+    ids.reserve(units.size());
+
+    for (const auto& entry : units)
+    {
+        if (!entry.second.expired())
+        {
+            ids.push_back(entry.first);
+        }
+    }
+
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+std::vector<int> Game::get_building_ids() const
+{
+    std::vector<int> ids;
+    ids.reserve(buildings.size());
+
+    for (const auto& entry : buildings)
+    {
+        if (!entry.second.expired())
+        {
+            ids.push_back(entry.first);
+        }
+    }
+
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
