@@ -5,6 +5,7 @@
 #include <limits>
 #include <optional>
 #include <utility>
+#include <string>
 
 #include "Barracks.h"
 #include "Base.h"
@@ -13,10 +14,12 @@
 #include "BuildingFactories.h"
 #include "EventType.h"
 #include "GameEvent.h"
+#include "LogEvent.h"
 #include "Hospital.h"
 #include "Laboratory.h"
 #include "NeutralObject.h"
 #include "PlayerUpgrades.h"
+#include "ResourceStorage.h"
 #include "Spy.h"
 #include "Unit.h"
 #include "UnitFactories.h"
@@ -53,6 +56,17 @@ namespace
     {
         return task == WorkerTaskType::gathering_wood ||
             task == WorkerTaskType::gathering_stone;
+    }
+
+    void log_transferred_resources(LogMediator& mediator, int worker_id,
+        int wood_before, int stone_before, const ResourceStorage& storage)
+    {
+        const int wood = wood_before - storage.get_amount(ResourceType::wood);
+        const int stone = stone_before - storage.get_amount(ResourceType::stone);
+        if (wood > 0) mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+            "Worker #" + std::to_string(worker_id) + " transferred " + std::to_string(wood) + " wood"));
+        if (stone > 0) mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+            "Worker #" + std::to_string(worker_id) + " transferred " + std::to_string(stone) + " stone"));
     }
 }
 
@@ -221,6 +235,9 @@ bool Game::register_unit(
     }
 
     units.emplace(object_id, unit);
+
+    log_mediator.notify(LogEvent(LogLevel::info, LogSource::unit,
+        "Created " + std::to_string(static_cast<int>(unit->get_type())) + " unit #" + std::to_string(object_id)));
 
     GameEvent event(
         EventType::unit_created,
@@ -479,6 +496,10 @@ int Game::create_base(COORD position, bool is_player)
         created_units.push_back(unit);
     }
 
+    log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+        "Created " + std::string(is_player ? "player" : "enemy") +
+        " base #" + std::to_string(base_id)));
+
     return base_id;
 }
 
@@ -571,6 +592,10 @@ int Game::create_unit(
         return invalid_object_id;
     }
 
+    log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+        "Building #" + std::to_string(producer_building_id) +
+        " produced unit #" + std::to_string(unit->get_object_id())));
+
     return unit->get_object_id();
 }
 
@@ -583,7 +608,22 @@ bool Game::move_unit(int unit_id, COORD target_position)
         return false;
     }
 
-    return field.move_unit(unit->get_position(), target_position);
+    const bool moved = field.move_unit(unit->get_position(), target_position);
+    if (moved)
+    {
+        log_mediator.notify(LogEvent(LogLevel::info, LogSource::unit,
+            "Unit #" + std::to_string(unit_id) + " moved to (" +
+            std::to_string(target_position.X) + "," +
+            std::to_string(target_position.Y) + ")"));
+        const FieldCell* destination = field.get_cell(target_position);
+        if (destination != nullptr && destination->get_terrain().get_symbol() != '*')
+        {
+            log_mediator.notify(LogEvent(LogLevel::info, LogSource::environment,
+                "Unit #" + std::to_string(unit_id) + " entered terrain '" +
+                destination->get_terrain().get_symbol() + "'"));
+        }
+    }
+    return moved;
 }
 
 bool Game::attack(int attacker_id, int target_id)
@@ -640,7 +680,17 @@ bool Game::attack(int attacker_id, int target_id)
         return false;
     }
 
+    const int before = target->get_health_value();
     attacker->execute_action(*target);
+    const int damage = (std::max)(0, before - target->get_health_value());
+    log_mediator.notify(LogEvent(LogLevel::info, LogSource::combat,
+        "Unit #" + std::to_string(attacker_id) + " attacked target #" + std::to_string(target_id) + "; damage=" + std::to_string(damage)));
+    if (target->get_health_value() == 0)
+    {
+        log_mediator.notify(LogEvent(LogLevel::info,
+            target_unit != nullptr ? LogSource::unit : LogSource::building,
+            "Target #" + std::to_string(target_id) + " was destroyed"));
+    }
 
     if (target_unit != nullptr && !target_unit->is_alive())
     {
@@ -747,6 +797,8 @@ int Game::build_building(
     }
 
     buildings.emplace(building_id, building);
+    log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+        "Construction started for building #" + std::to_string(building_id)));
 
     if (type == BuildingType::warehouse)
     {
@@ -835,8 +887,13 @@ bool Game::advance_worker_task(int worker_id, int work_amount)
 
     if (is_gathering_task(task))
     {
+        const int wood_before = worker->get_storage().get_amount(ResourceType::wood);
+        const int stone_before = worker->get_storage().get_amount(ResourceType::stone);
         const bool completed = worker->advance_task_progress(work_amount);
-        return !completed || worker->finish_task();
+        const bool succeeded = !completed || worker->finish_task();
+        log_transferred_resources(log_mediator, worker_id, wood_before,
+            stone_before, worker->get_storage());
+        return succeeded;
     }
 
     if (task != WorkerTaskType::building &&
@@ -917,6 +974,9 @@ bool Game::advance_worker_task(int worker_id, int work_amount)
         return false;
     }
 
+    log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+        std::string(task == WorkerTaskType::building ? "Building completed #" : "Building upgraded #") + std::to_string(building->get_object_id())));
+
     return worker->finish_task();
 }
 
@@ -956,7 +1016,14 @@ int Game::collect_resource(
         return 0;
     }
 
-    return worker->collect_resource(resource, amount);
+    const int collected = worker->collect_resource(resource, amount);
+    if (collected > 0)
+    {
+        log_mediator.notify(LogEvent(LogLevel::info, LogSource::unit,
+            "Worker #" + std::to_string(worker_id) + " collected " + std::to_string(collected) +
+            (resource == ResourceType::wood ? " wood" : " stone")));
+    }
+    return collected;
 }
 
 bool Game::cancel_gathering(int worker_id)
@@ -971,7 +1038,12 @@ bool Game::cancel_gathering(int worker_id)
         return false;
     }
 
-    return worker->cancel_task();
+    const int wood_before = worker->get_storage().get_amount(ResourceType::wood);
+    const int stone_before = worker->get_storage().get_amount(ResourceType::stone);
+    const bool cancelled = worker->cancel_task();
+    if (cancelled) log_transferred_resources(log_mediator, worker_id,
+        wood_before, stone_before, worker->get_storage());
+    return cancelled;
 }
 
 int Game::distribute_resources(int worker_id)
@@ -990,7 +1062,16 @@ int Game::distribute_resources(int worker_id)
         return 0;
     }
 
-    return owner_base->distribute_resources(worker->get_storage());
+    const int wood_before = worker->get_storage().get_amount(ResourceType::wood);
+    const int stone_before = worker->get_storage().get_amount(ResourceType::stone);
+    const int transferred = owner_base->distribute_resources(worker->get_storage());
+    const int wood_sent = wood_before - worker->get_storage().get_amount(ResourceType::wood);
+    const int stone_sent = stone_before - worker->get_storage().get_amount(ResourceType::stone);
+    if (wood_sent > 0) log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+        "Worker #" + std::to_string(worker_id) + " transferred " + std::to_string(wood_sent) + " wood"));
+    if (stone_sent > 0) log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+        "Worker #" + std::to_string(worker_id) + " transferred " + std::to_string(stone_sent) + " stone"));
+    return transferred;
 }
 
 bool Game::start_research(
@@ -1009,7 +1090,10 @@ bool Game::start_research(
         return false;
     }
 
-    return laboratory->start_research(type, required_work);
+    const bool started = laboratory->start_research(type, required_work);
+    if (started) log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+        "Laboratory #" + std::to_string(laboratory_id) + " started research"));
+    return started;
 }
 
 bool Game::advance_research(int laboratory_id, int work_amount)
@@ -1030,7 +1114,10 @@ bool Game::advance_research(int laboratory_id, int work_amount)
     if (laboratory->get_research_progress() >=
         laboratory->get_research_required())
     {
-        return laboratory->complete_research();
+        const bool completed = laboratory->complete_research();
+        if (completed) log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+            "Laboratory #" + std::to_string(laboratory_id) + " completed research"));
+        return completed;
     }
 
     return true;
@@ -1112,7 +1199,10 @@ bool Game::heal(int hospital_id)
         return false;
     }
 
+    const int health_before = target->get_health_value();
     target->take_healing(healing);
+        log_mediator.notify(LogEvent(LogLevel::info, LogSource::unit,
+            "Unit #" + std::to_string(target->get_object_id()) + " healed by " + std::to_string(target->get_health_value() - health_before) + " at hospital #" + std::to_string(hospital_id)));
     return true;
 }
 
@@ -1146,6 +1236,8 @@ bool Game::interact_with_neutral_object(int unit_id)
     }
 
     cell->remove_neutral_object();
+    log_mediator.notify(LogEvent(LogLevel::info, LogSource::environment,
+        "Unit #" + std::to_string(unit_id) + " successfully interacted with neutral object '" + symbol + "'"));
 
     GameEvent event(
         EventType::neutral_object_interacted,
@@ -1165,6 +1257,11 @@ bool Game::place_neutral_object(
 )
 {
     return field.place_neutral_object(position, std::move(object));
+}
+
+LogMediator& Game::get_log_mediator()
+{
+    return log_mediator;
 }
 
 bool Game::subscribe_observer(const std::shared_ptr<Observer>& observer)

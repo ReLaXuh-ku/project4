@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -124,8 +124,74 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="project4.cpp" />
+    <ClCompile Include="AttackCommand.cpp" />
+    <ClCompile Include="Barracks.cpp" />
+    <ClCompile Include="Base.cpp" />
+    <ClCompile Include="BaseFactory.cpp" />
+    <ClCompile Include="Bruiser.cpp" />
+    <ClCompile Include="BuildBuildingCommand.cpp" />
+    <ClCompile Include="Building.cpp" />
+    <ClCompile Include="BuildingFactories.cpp" />
+    <ClCompile Include="CancelCollectionCommand.cpp" />
+    <ClCompile Include="Cannoneer.cpp" />
+    <ClCompile Include="CollectResourceCommand.cpp" />
+    <ClCompile Include="CommandChain.cpp" />
+    <ClCompile Include="CommandHistory.cpp" />
+    <ClCompile Include="CreateUnitCommand.cpp" />
+    <ClCompile Include="DistributeResourcesCommand.cpp" />
+    <ClCompile Include="Field.cpp" />
+    <ClCompile Include="FieldCell.cpp" />
+    <ClCompile Include="Forest.cpp" />
+    <ClCompile Include="Game.cpp" />
+    <ClCompile Include="GameEventLog.cpp" />
+    <ClCompile Include="GameFacade.cpp" />
+    <ClCompile Include="GameMediator.cpp" />
+    <ClCompile Include="HealCommand.cpp" />
+    <ClCompile Include="Healer.cpp" />
+    <ClCompile Include="Hospital.cpp" />
+    <ClCompile Include="Laboratory.cpp" />
+    <ClCompile Include="LogFormatters.cpp" />
+    <ClCompile Include="Loggers.cpp" />
+    <ClCompile Include="LoggingProxy.cpp" />
+    <ClCompile Include="LogMediator.cpp" />
+    <ClCompile Include="MoveUnitCommand.cpp" />
+    <ClCompile Include="NeutralObject.cpp" />
+    <ClCompile Include="PowerFountain.cpp" />
+    <ClCompile Include="PowerFountainStrategy.cpp" />
+    <ClCompile Include="ResearchCommand.cpp" />
+    <ClCompile Include="ResourceCost.cpp" />
+    <ClCompile Include="ResourceStorage.cpp" />
+    <ClCompile Include="Rock.cpp" />
+    <ClCompile Include="Samurai.cpp" />
+    <ClCompile Include="Soldier.cpp" />
+    <ClCompile Include="Spy.cpp" />
+    <ClCompile Include="Swamp.cpp" />
+    <ClCompile Include="TaskScheduler.cpp" />
+    <ClCompile Include="TerrainProxy.cpp" />
+    <ClCompile Include="TrainingCamp.cpp" />
+    <ClCompile Include="TrainingCampStrategy.cpp" />
+    <ClCompile Include="Trap.cpp" />
+    <ClCompile Include="TrapStrategy.cpp" />
+    <ClCompile Include="TreasureChest.cpp" />
+    <ClCompile Include="TreasureChestStrategy.cpp" />
+    <ClCompile Include="Unit.cpp" />
+    <ClCompile Include="UnitFactories.cpp" />
+    <ClCompile Include="UpgradeBuildingCommand.cpp" />
+    <ClCompile Include="Warehouse.cpp" />
+    <ClCompile Include="Worker.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="LogEvent.h" />
+    <ClInclude Include="ILogger.h" />
+    <ClInclude Include="ILogFormatter.h" />
+    <ClInclude Include="LogFormatters.h" />
+    <ClInclude Include="Loggers.h" />
+    <ClInclude Include="ILogObserver.h" />
+    <ClInclude Include="LogMediator.h" />
+    <ClInclude Include="LoggingProxy.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>
+

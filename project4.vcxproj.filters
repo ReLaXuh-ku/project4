@@ -18,5 +18,19 @@
     <ClCompile Include="project4.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
+    <ClCompile Include="LogFormatters.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="Loggers.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="LogMediator.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="LoggingProxy.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="LogEvent.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="ILogger.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="ILogFormatter.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="LogFormatters.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="Loggers.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="ILogObserver.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="LogMediator.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="LoggingProxy.h"><Filter>Файлы заголовков</Filter></ClInclude>
   </ItemGroup>
 </Project>

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <iostream>
 #include <iterator>
 #include <sstream>
 #include <string>
@@ -17,6 +18,9 @@
 #include "NeutralObject.h"
 #include "Unit.h"
 #include "Worker.h"
+#include "LogEvent.h"
+#include "Loggers.h"
+#include "LogFormatters.h"
 
 namespace
 {
@@ -93,14 +97,18 @@ GameFacade::GameFacade(
     : game(game),
     event_log(std::move(event_log)),
     command_chain(),
-    command_history()
+    command_history(),
+    logging_proxy(std::make_shared<LoggingProxy>(
+        game.get_log_mediator(), std::make_unique<ConsoleLogger>(std::clog)))
 {
+    logging_proxy->attach(logging_proxy);
 }
 
 void GameFacade::print_help(std::ostream& output) const
 {
     output << "Commands:\n"
         << "  help | status | log | quit\n"
+        << "  log-format <text|json|csv> | log-sink <console|null|file> [path]\n"
         << "  move <unit_id> <x> <y>\n"
         << "  attack <attacker_id> <target_id>\n"
         << "  train <producer_id> <unit_type> <x> <y>\n"
@@ -297,6 +305,9 @@ bool GameFacade::execute_line(const std::string& line, std::ostream& output)
         return true;
     }
 
+    game.get_log_mediator().notify(LogEvent(
+        LogLevel::info, LogSource::user, "Command received: " + line));
+
     if (arguments[0] == "status")
     {
         print_status(output);
@@ -310,6 +321,46 @@ bool GameFacade::execute_line(const std::string& line, std::ostream& output)
             event_log->print(output);
         }
         return true;
+    }
+
+    if (arguments[0] == "log-format" && arguments.size() == 2)
+    {
+        try
+        {
+            logging_proxy->set_formatter(FormatterFactory::create(arguments[1]));
+            game.get_log_mediator().notify(LogEvent(LogLevel::info, LogSource::user,
+                "Logging formatter changed to " + arguments[1]));
+            output << "Logging format changed.\n";
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            output << error.what() << '\n';
+            game.get_log_mediator().notify(LogEvent(LogLevel::error, LogSource::user,
+                "Could not change logging formatter: " + std::string(error.what())));
+            return false;
+        }
+    }
+    if (arguments[0] == "log-sink" && arguments.size() >= 2)
+    {
+        try
+        {
+            if (arguments[1] == "console") logging_proxy->set_logger(std::make_unique<ConsoleLogger>(std::clog));
+            else if (arguments[1] == "null") logging_proxy->set_logger(std::make_unique<NullLogger>());
+            else if (arguments[1] == "file" && arguments.size() == 3) logging_proxy->set_logger(std::make_unique<FileLogger>(arguments[2]));
+            else throw std::invalid_argument("Usage: log-sink <console|null|file> [path]");
+            game.get_log_mediator().notify(LogEvent(LogLevel::info, LogSource::user,
+                "Logging sink changed to " + arguments[1]));
+            output << "Logging sink changed.\n";
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            output << error.what() << '\n';
+            game.get_log_mediator().notify(LogEvent(LogLevel::error, LogSource::user,
+                "Could not change logging sink: " + std::string(error.what())));
+            return false;
+        }
     }
 
     const std::vector<int> previous_units = game.get_unit_ids();
@@ -329,6 +380,9 @@ bool GameFacade::execute_line(const std::string& line, std::ostream& output)
         output << "Action rejected by game rules.\n";
         return false;
     }
+
+    game.get_log_mediator().notify(LogEvent(
+        command->get_log_level(), LogSource::user, "Command executed: " + line));
 
     const std::vector<int> current_units = game.get_unit_ids();
     const std::vector<int> current_buildings = game.get_building_ids();

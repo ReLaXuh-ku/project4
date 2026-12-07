@@ -6,6 +6,7 @@
 
 #include "CommandChain.h"
 #include "CommandHistory.h"
+#include "LoggingProxy.h"
 
 class Game;
 class GameEventLog;
@@ -17,6 +18,7 @@ private:
     std::shared_ptr<GameEventLog> event_log;
     CommandChain command_chain;
     CommandHistory command_history;
+    std::shared_ptr<LoggingProxy> logging_proxy;
 
     void print_help(std::ostream& output) const;
     void print_status(std::ostream& output) const;

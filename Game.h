@@ -9,6 +9,7 @@
 #include "BuildingType.h"
 #include "Field.h"
 #include "GameMediator.h"
+#include "LogMediator.h"
 #include "ResearchType.h"
 #include "ResourceCost.h"
 #include "ResourceType.h"
@@ -30,6 +31,7 @@ private:
     class EventRelay;
 
     GameMediator mediator;
+    LogMediator log_mediator;
     Field field;
     std::array<std::shared_ptr<Base>, 2> bases;
 
@@ -133,6 +135,7 @@ public:
 
     bool heal(int hospital_id);
     bool interact_with_neutral_object(int unit_id);
+    LogMediator& get_log_mediator();
 
     bool place_neutral_object(
         COORD position,
