@@ -8,6 +8,7 @@
 #include "Worker.h"
 
 #include <iostream>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -15,15 +16,52 @@
 
 namespace
 {
-    std::vector<std::string> process_timer_tick(Game& game)
+    using ProcessSnapshot = std::vector<std::pair<int, std::uint64_t>>;
+
+    ProcessSnapshot snapshot_workers(Game& game)
+    {
+        ProcessSnapshot snapshot;
+        for (int id : game.get_unit_ids())
+        {
+            std::shared_ptr<Worker> worker =
+                std::dynamic_pointer_cast<Worker>(game.get_unit(id));
+            if (worker != nullptr && worker->is_alive() && worker->is_busy())
+            {
+                snapshot.emplace_back(id, worker->get_task_generation());
+            }
+        }
+        return snapshot;
+    }
+
+    ProcessSnapshot snapshot_research(Game& game)
+    {
+        ProcessSnapshot snapshot;
+        for (int id : game.get_building_ids())
+        {
+            std::shared_ptr<Laboratory> lab =
+                std::dynamic_pointer_cast<Laboratory>(game.get_building(id));
+            if (lab != nullptr && lab->is_alive() && lab->is_researching())
+            {
+                snapshot.emplace_back(id, lab->get_research_generation());
+            }
+        }
+        return snapshot;
+    }
+
+    std::vector<std::string> process_timer_tick(
+        Game& game,
+        const ProcessSnapshot& worker_snapshot,
+        const ProcessSnapshot& research_snapshot)
     {
         std::vector<std::string> notifications;
 
-        for (int unit_id : game.get_unit_ids())
+        for (const auto& entry : worker_snapshot)
         {
+            const int unit_id = entry.first;
             std::shared_ptr<Worker> worker =
                 std::dynamic_pointer_cast<Worker>(game.get_unit(unit_id));
-            if (worker == nullptr || !worker->is_alive() || !worker->is_busy())
+            if (worker == nullptr || !worker->is_alive() || !worker->is_busy() ||
+                worker->get_task_generation() != entry.second)
             {
                 continue;
             }
@@ -36,13 +74,15 @@ namespace
             }
         }
 
-        for (int building_id : game.get_building_ids())
+        for (const auto& entry : research_snapshot)
         {
+            const int building_id = entry.first;
             std::shared_ptr<Laboratory> laboratory =
                 std::dynamic_pointer_cast<Laboratory>(
                     game.get_building(building_id));
             if (laboratory == nullptr || !laboratory->is_alive() ||
-                !laboratory->is_researching())
+                !laboratory->is_researching() ||
+                laboratory->get_research_generation() != entry.second)
             {
                 continue;
             }
@@ -166,28 +206,38 @@ void GameThread::run()
 
         tick_lock.unlock();
 
-        // Existing timed work advances once per one-second tick. Running this
-        // before queued commands prevents a newly started task advancing early.
-        const std::vector<std::string> notifications = process_timer_tick(game);
-        if (!notifications.empty())
-        {
-            std::lock_guard<std::mutex> output_lock(output_mutex);
-            std::cout << "\r\n";
-            for (const std::string& notification : notifications)
-            {
-                std::cout << notification << '\n';
-            }
-            std::cout << "> " << std::flush;
-        }
+        // Atomically take the commands present at the tick boundary. Commands
+        // arriving after this extraction belong to the next tick.
+        std::vector<CommandRequest> requests = command_queue.take_pending();
+        const ProcessSnapshot worker_snapshot = snapshot_workers(game);
+        const ProcessSnapshot research_snapshot = snapshot_research(game);
 
-        CommandRequest request;
-        while (!stopping.load() && command_queue.try_pop(request))
+        // Quit stops this batch immediately; commands after it remain unexecuted.
+        bool continue_running = true;
+        for (CommandRequest& request : requests)
         {
             std::lock_guard<std::mutex> output_lock(output_mutex);
             if (!facade.execute_command(std::move(request), std::cout))
             {
                 stopping.store(true);
+                continue_running = false;
                 break;
+            }
+        }
+
+        if (continue_running && !stopping.load())
+        {
+            const std::vector<std::string> notifications = process_timer_tick(
+                game, worker_snapshot, research_snapshot);
+            if (!notifications.empty())
+            {
+                std::lock_guard<std::mutex> output_lock(output_mutex);
+                std::cout << "\r\n";
+                for (const std::string& notification : notifications)
+                {
+                    std::cout << notification << '\n';
+                }
+                std::cout << "> " << std::flush;
             }
         }
 

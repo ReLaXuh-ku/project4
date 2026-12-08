@@ -39,7 +39,8 @@ Worker::Worker(
     current_task(WorkerTaskType::none),
     task_target{ 0, 0 },
     task_progress(0),
-    required_progress(0)
+    required_progress(0),
+    task_generation(0)
 {
 }
 
@@ -87,6 +88,11 @@ int Worker::get_task_progress() const
 int Worker::get_required_progress() const
 {
     return required_progress;
+}
+
+std::uint64_t Worker::get_task_generation() const
+{
+    return task_generation;
 }
 
 bool Worker::is_busy() const
@@ -177,6 +183,7 @@ bool Worker::start_task(
     }
 
     current_task = task;
+    ++task_generation;
     task_target = target;
     task_progress = 0;
     required_progress = work_required;
@@ -242,6 +249,7 @@ bool Worker::finish_task()
     }
 
     current_task = WorkerTaskType::none;
+    ++task_generation;
     task_progress = 0;
     required_progress = 0;
     task_target = COORD{ 0, 0 };
@@ -281,6 +289,7 @@ bool Worker::cancel_task()
     }
 
     current_task = WorkerTaskType::none;
+    ++task_generation;
     task_progress = 0;
     required_progress = 0;
     task_target = COORD{ 0, 0 };

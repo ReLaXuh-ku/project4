@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <vector>
 #include <utility>
 
 template <typename T>
@@ -60,6 +61,19 @@ public:
         item = std::move(items.front());
         items.pop_front();
         return true;
+    }
+
+    std::vector<T> take_pending()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        std::vector<T> pending;
+        pending.reserve(items.size());
+        while (!items.empty())
+        {
+            pending.push_back(std::move(items.front()));
+            items.pop_front();
+        }
+        return pending;
     }
 
     void close()

@@ -37,7 +37,8 @@ Laboratory::Laboratory(
     current_research(ResearchType::unit_health_upgrade),
     research_in_progress(false),
     research_progress(0),
-    research_required(0)
+    research_required(0),
+    research_generation(0)
 {
 }
 
@@ -112,6 +113,7 @@ bool Laboratory::start_research(
     current_research = research_type;
 
     research_in_progress = true;
+    ++research_generation;
     research_progress = 0;
     research_required = required_work;
 
@@ -223,6 +225,11 @@ int Laboratory::get_research_progress() const
 int Laboratory::get_research_required() const
 {
     return research_required;
+}
+
+std::uint64_t Laboratory::get_research_generation() const
+{
+    return research_generation;
 }
 
 int Laboratory::get_unit_health_bonus() const

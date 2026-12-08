@@ -3,6 +3,7 @@
 #include "Building.h"
 #include "Unit.h"
 #include "ResearchType.h"
+#include <cstdint>
 
 class Laboratory : public Building
 {
@@ -21,6 +22,7 @@ private:
 
     int research_progress;
     int research_required;
+    std::uint64_t research_generation;
 
 protected:
     void apply_upgrade_bonuses() override;
@@ -56,6 +58,7 @@ public:
 
     int get_research_progress() const;
     int get_research_required() const;
+    std::uint64_t get_research_generation() const;
 
     int get_unit_health_bonus() const;
 };

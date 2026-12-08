@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <cstdint>
 
 #include "Unit.h"
 #include "ResourceStorage.h"
@@ -22,6 +23,7 @@ private:
 
     int task_progress;
     int required_progress;
+    std::uint64_t task_generation;
 
     bool start_task(
         WorkerTaskType task,
@@ -55,6 +57,7 @@ public:
 
     int get_task_progress() const;
     int get_required_progress() const;
+    std::uint64_t get_task_generation() const;
 
     bool is_busy() const;
     bool has_free_capacity() const;
