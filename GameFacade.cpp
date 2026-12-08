@@ -257,7 +257,8 @@ void GameFacade::print_status(std::ostream& output) const
                 << " hp=" << building->get_health_value() << '/'
                 << building->get_max_health_value()
                 << " at (" << building->get_position().X << ','
-                << building->get_position().Y << ')';
+                << building->get_position().Y << ')'
+                << " side=" << (building->is_player_building() ? "player" : "enemy");
 
             std::shared_ptr<Laboratory> laboratory =
                 std::dynamic_pointer_cast<Laboratory>(building);
@@ -289,6 +290,11 @@ void GameFacade::print_status(std::ostream& output) const
 
     output << "Successful commands in history: "
         << command_history.get_size() << '\n';
+}
+
+void GameFacade::print_current_status(std::ostream& output) const
+{
+    print_status(output);
 }
 
 CommandRequest GameFacade::prepare_command(const std::string& line) const
@@ -362,7 +368,10 @@ CommandRequest GameFacade::prepare_command(const std::string& line) const
     return request;
 }
 
-bool GameFacade::execute_command(CommandRequest request, std::ostream& output)
+bool GameFacade::execute_command(
+    CommandRequest request,
+    std::ostream& output,
+    bool* state_changed)
 {
     if (request.type == CommandRequestType::quit)
     {
@@ -459,6 +468,10 @@ bool GameFacade::execute_command(CommandRequest request, std::ostream& output)
     {
         output << "Action rejected by game rules.\n";
         return true;
+    }
+    if (state_changed != nullptr)
+    {
+        *state_changed = true;
     }
 
     game.get_log_mediator().notify(LogEvent(

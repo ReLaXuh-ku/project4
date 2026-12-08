@@ -51,7 +51,8 @@ namespace
     std::vector<std::string> process_timer_tick(
         Game& game,
         const ProcessSnapshot& worker_snapshot,
-        const ProcessSnapshot& research_snapshot)
+        const ProcessSnapshot& research_snapshot,
+        bool& state_changed)
     {
         std::vector<std::string> notifications;
 
@@ -66,7 +67,7 @@ namespace
                 continue;
             }
 
-            game.advance_worker_task(unit_id, 1);
+            state_changed = game.advance_worker_task(unit_id, 1) || state_changed;
             if (!worker->is_busy())
             {
                 notifications.push_back(
@@ -87,7 +88,7 @@ namespace
                 continue;
             }
 
-            game.advance_research(building_id, 1);
+            state_changed = game.advance_research(building_id, 1) || state_changed;
             if (!laboratory->is_researching())
             {
                 notifications.push_back(
@@ -214,10 +215,12 @@ void GameThread::run()
 
         // Quit stops this batch immediately; commands after it remain unexecuted.
         bool continue_running = true;
+        bool state_changed = false;
         for (CommandRequest& request : requests)
         {
             std::lock_guard<std::mutex> output_lock(output_mutex);
-            if (!facade.execute_command(std::move(request), std::cout))
+            if (!facade.execute_command(
+                std::move(request), std::cout, &state_changed))
             {
                 stopping.store(true);
                 continue_running = false;
@@ -228,7 +231,7 @@ void GameThread::run()
         if (continue_running && !stopping.load())
         {
             const std::vector<std::string> notifications = process_timer_tick(
-                game, worker_snapshot, research_snapshot);
+                game, worker_snapshot, research_snapshot, state_changed);
             if (!notifications.empty())
             {
                 std::lock_guard<std::mutex> output_lock(output_mutex);
@@ -239,6 +242,14 @@ void GameThread::run()
                 }
                 std::cout << "> " << std::flush;
             }
+        }
+
+        if (continue_running && state_changed && !stopping.load())
+        {
+            std::lock_guard<std::mutex> output_lock(output_mutex);
+            std::cout << "\r\n";
+            facade.print_current_status(std::cout);
+            std::cout << "> " << std::flush;
         }
 
         if (!stopping.load() && command_queue.is_closed_and_empty())

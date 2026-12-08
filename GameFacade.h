@@ -30,7 +30,9 @@ public:
     // Parser-only: factories bind Game references but do not query game state.
     CommandRequest prepare_command(const std::string& line) const;
 
-    bool execute_command(CommandRequest request, std::ostream& output);
+    bool execute_command(CommandRequest request, std::ostream& output,
+        bool* state_changed = nullptr);
+    void print_current_status(std::ostream& output) const;
 
     std::size_t get_history_size() const;
 };
