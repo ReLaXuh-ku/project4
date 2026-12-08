@@ -13,5 +13,5 @@ CancelCollectionCommand::CancelCollectionCommand(
 
 bool CancelCollectionCommand::execute()
 {
-    return game.cancel_gathering(worker_id);
+    return game.cancel_worker_task(worker_id);
 }

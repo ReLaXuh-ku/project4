@@ -95,9 +95,7 @@ public:
     int build_building(
         BuildingType type,
         int worker_id,
-        COORD position,
-        const ResourceCost& cost,
-        int required_work
+        COORD position
     );
 
     bool upgrade_building(
@@ -122,7 +120,7 @@ public:
         int amount
     );
 
-    bool cancel_gathering(int worker_id);
+    bool cancel_worker_task(int worker_id);
     int distribute_resources(int worker_id);
 
     bool start_research(

@@ -132,6 +132,7 @@
     <ClCompile Include="Bruiser.cpp" />
     <ClCompile Include="BuildBuildingCommand.cpp" />
     <ClCompile Include="Building.cpp" />
+    <ClCompile Include="BuildingConstructionConfig.cpp" />
     <ClCompile Include="BuildingFactories.cpp" />
     <ClCompile Include="CancelCollectionCommand.cpp" />
     <ClCompile Include="Cannoneer.cpp" />
@@ -196,6 +197,7 @@
     <ClInclude Include="LogErrorReporter.h" />
     <ClInclude Include="ThreadSafeQueue.h" />
     <ClInclude Include="CommandRequest.h" />
+    <ClInclude Include="BuildingConstructionConfig.h" />
     <ClInclude Include="InputThread.h" />
     <ClInclude Include="CommandThread.h" />
     <ClInclude Include="GameThread.h" />

@@ -182,13 +182,11 @@ CommandChain::CommandChain()
 
     add_handler("build", [](Game& game, const auto& args) -> std::unique_ptr<Command> {
         BuildingType type;
-        int worker = 0, x = 0, y = 0, wood = 0, stone = 0, work = 0;
-        if (args.size() != 8 || !parse_building_type(args[1], type) ||
+        int worker = 0, x = 0, y = 0;
+        if (args.size() != 5 || !parse_building_type(args[1], type) ||
             !parse_integer(args[2], worker) || !parse_integer(args[3], x) ||
-            !parse_integer(args[4], y) || !parse_integer(args[5], wood) ||
-            !parse_integer(args[6], stone) || !parse_integer(args[7], work)) return nullptr;
-        return std::make_unique<BuildBuildingCommand>(
-            game, type, worker, x, y, wood, stone, work);
+            !parse_integer(args[4], y)) return nullptr;
+        return std::make_unique<BuildBuildingCommand>(game, type, worker, x, y);
     });
 
     add_handler("upgrade", [](Game& game, const auto& args) -> std::unique_ptr<Command> {

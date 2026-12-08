@@ -11,6 +11,7 @@
 #include "Base.h"
 #include "BaseFactory.h"
 #include "Building.h"
+#include "BuildingConstructionConfig.h"
 #include "BuildingFactories.h"
 #include "EventType.h"
 #include "GameEvent.h"
@@ -713,31 +714,61 @@ bool Game::attack(int attacker_id, int target_id)
 int Game::build_building(
     BuildingType type,
     int worker_id,
-    COORD position,
-    const ResourceCost& cost,
-    int required_work
+    COORD position
 )
 {
     std::shared_ptr<Unit> worker_unit = find_unit(worker_id);
     std::shared_ptr<Worker> worker =
         std::dynamic_pointer_cast<Worker>(worker_unit);
 
-    if (worker == nullptr ||
-        !worker->is_alive() ||
-        worker->is_busy() ||
-        required_work <= 0 ||
-        !field.is_valid_position(position))
+    BuildingConstructionParameters parameters{};
+    if (worker == nullptr || !worker->is_alive() || worker->is_busy() ||
+        !field.is_valid_position(position) ||
+        !get_building_construction_parameters(type, parameters))
     {
         return invalid_object_id;
     }
 
     std::shared_ptr<Base> owner_base = find_base(worker->is_player_unit());
     FieldCell* cell = field.get_cell(position);
-    BuildingFactory* factory = get_building_factory(type);
+    if (owner_base == nullptr || cell == nullptr)
+    {
+        return invalid_object_id;
+    }
 
-    if (owner_base == nullptr ||
-        !owner_base->has_building_capacity() ||
-        cell == nullptr ||
+    if (cell->get_building() != nullptr)
+    {
+        const std::shared_ptr<Building> existing = cell->get_building();
+        if (!existing->is_alive() ||
+            existing->get_state() != BuildingState::under_construction ||
+            existing->get_type() != type ||
+            !same_side(existing->is_player_building(), worker->is_player_unit()) ||
+            existing->get_construction_required() != parameters.duration_ticks)
+        {
+            return invalid_object_id;
+        }
+
+        for (int existing_worker_id : get_unit_ids())
+        {
+            const std::shared_ptr<Worker> assigned_worker =
+                std::dynamic_pointer_cast<Worker>(get_unit(existing_worker_id));
+            if (assigned_worker != nullptr && assigned_worker->is_alive() &&
+                assigned_worker->is_busy() &&
+                assigned_worker->get_current_task() == WorkerTaskType::building &&
+                assigned_worker->get_task_target().X == position.X &&
+                assigned_worker->get_task_target().Y == position.Y)
+            {
+                return invalid_object_id;
+            }
+        }
+
+        return worker->start_building(position)
+            ? existing->get_object_id() : invalid_object_id;
+    }
+
+    BuildingFactory* factory = get_building_factory(type);
+    const ResourceCost cost(parameters.wood_cost, parameters.stone_cost);
+    if (!owner_base->has_building_capacity() ||
         !cell->can_place_building() ||
         factory == nullptr ||
         !cost.can_pay(owner_base->get_storage()))
@@ -751,8 +782,7 @@ int Game::build_building(
         worker->is_player_unit()
     );
 
-    if (building == nullptr ||
-        !worker->start_building(position, required_work))
+    if (building == nullptr || !worker->start_building(position))
     {
         return invalid_object_id;
     }
@@ -787,7 +817,7 @@ int Game::build_building(
 
     building->object_id = building_id;
 
-    if (!building->start_construction(required_work))
+    if (!building->start_construction(parameters.duration_ticks))
     {
         cell->remove_building();
         worker->cancel_task();
@@ -922,16 +952,36 @@ bool Game::advance_worker_task(int worker_id, int work_amount)
         return false;
     }
 
+    if (task == WorkerTaskType::building)
+    {
+        if (building->get_state() != BuildingState::under_construction ||
+            building->get_construction_required() <= 0)
+        {
+            worker->cancel_task();
+            return false;
+        }
+
+        building->advance_construction(work_amount);
+        if (building->get_construction_progress() <
+            building->get_construction_required())
+        {
+            return true;
+        }
+
+        if (!building->complete_construction())
+        {
+            return false;
+        }
+
+        log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
+            "Building completed #" + std::to_string(building->get_object_id())));
+        return worker->finish_task();
+    }
+
     int building_progress = 0;
     int building_required = 0;
 
-    if (task == WorkerTaskType::building &&
-        building->get_state() == BuildingState::under_construction)
-    {
-        building_progress = building->construction_progress;
-        building_required = building->construction_required;
-    }
-    else if (task == WorkerTaskType::upgrading &&
+    if (task == WorkerTaskType::upgrading &&
         building->get_state() == BuildingState::upgrading)
     {
         building_progress = building->upgrade_progress;
@@ -949,14 +999,7 @@ bool Game::advance_worker_task(int worker_id, int work_amount)
         return false;
     }
 
-    if (task == WorkerTaskType::building)
-    {
-        building->advance_construction(work_amount);
-    }
-    else
-    {
-        building->advance_upgrade(work_amount);
-    }
+    building->advance_upgrade(work_amount);
 
     const bool completed = worker->advance_task_progress(work_amount);
 
@@ -965,9 +1008,7 @@ bool Game::advance_worker_task(int worker_id, int work_amount)
         return true;
     }
 
-    const bool building_completed = task == WorkerTaskType::building
-        ? building->complete_construction()
-        : building->complete_upgrade();
+    const bool building_completed = building->complete_upgrade();
 
     if (!building_completed)
     {
@@ -975,7 +1016,7 @@ bool Game::advance_worker_task(int worker_id, int work_amount)
     }
 
     log_mediator.notify(LogEvent(LogLevel::info, LogSource::building,
-        std::string(task == WorkerTaskType::building ? "Building completed #" : "Building upgraded #") + std::to_string(building->get_object_id())));
+        "Building upgraded #" + std::to_string(building->get_object_id())));
 
     return worker->finish_task();
 }
@@ -1026,22 +1067,24 @@ int Game::collect_resource(
     return collected;
 }
 
-bool Game::cancel_gathering(int worker_id)
+bool Game::cancel_worker_task(int worker_id)
 {
     std::shared_ptr<Worker> worker =
         std::dynamic_pointer_cast<Worker>(find_unit(worker_id));
 
     if (worker == nullptr ||
         !worker->is_alive() ||
-        !is_gathering_task(worker->get_current_task()))
+        (!is_gathering_task(worker->get_current_task()) &&
+            worker->get_current_task() != WorkerTaskType::building))
     {
         return false;
     }
 
+    const bool gathering = is_gathering_task(worker->get_current_task());
     const int wood_before = worker->get_storage().get_amount(ResourceType::wood);
     const int stone_before = worker->get_storage().get_amount(ResourceType::stone);
     const bool cancelled = worker->cancel_task();
-    if (cancelled) log_transferred_resources(log_mediator, worker_id,
+    if (cancelled && gathering) log_transferred_resources(log_mediator, worker_id,
         wood_before, stone_before, worker->get_storage());
     return cancelled;
 }

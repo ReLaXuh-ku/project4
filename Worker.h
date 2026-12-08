@@ -72,10 +72,7 @@ public:
         int work_required
     );
 
-    bool start_building(
-        COORD target,
-        int work_required
-    );
+    bool start_building(COORD target);
 
     bool start_upgrading(
         COORD target,

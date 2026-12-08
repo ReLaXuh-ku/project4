@@ -99,6 +99,16 @@ bool Building::is_upgrading() const
         state == BuildingState::upgrading;
 }
 
+int Building::get_construction_progress() const
+{
+    return construction_progress;
+}
+
+int Building::get_construction_required() const
+{
+    return construction_required;
+}
+
 bool Building::start_construction(int required_work)
 {
     if (!is_alive() ||

@@ -74,6 +74,8 @@ public:
 
     bool is_completed() const;
     bool is_upgrading() const;
+    int get_construction_progress() const;
+    int get_construction_required() const;
 
     bool start_construction(int required_work);
     void advance_construction(int work_amount);

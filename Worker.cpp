@@ -148,13 +148,19 @@ bool Worker::start_gathering(
     return true;
 }
 
-bool Worker::start_building(COORD target, int work_required)
+bool Worker::start_building(COORD target)
 {
-    return start_task(
-        WorkerTaskType::building,
-        target,
-        work_required
-    );
+    if (!is_alive() || is_busy() || target.X < 0 || target.Y < 0)
+    {
+        return false;
+    }
+
+    current_task = WorkerTaskType::building;
+    ++task_generation;
+    task_target = target;
+    task_progress = 0;
+    required_progress = 0;
+    return true;
 }
 
 bool Worker::start_upgrading(COORD target, int work_required)
@@ -218,8 +224,8 @@ bool Worker::advance_task_progress(int work_amount)
 
 bool Worker::finish_task()
 {
-    if (!is_busy() ||
-        task_progress < required_progress)
+    if (!is_busy() || (current_task != WorkerTaskType::building &&
+        task_progress < required_progress))
     {
         return false;
     }
