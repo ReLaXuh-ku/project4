@@ -31,7 +31,8 @@ public:
     CommandRequest prepare_command(const std::string& line) const;
 
     bool execute_command(CommandRequest request, std::ostream& output,
-        bool* state_changed = nullptr);
+        bool* state_changed = nullptr,
+        bool* status_requested = nullptr);
     void print_current_status(std::ostream& output) const;
 
     std::size_t get_history_size() const;

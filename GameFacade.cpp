@@ -371,7 +371,8 @@ CommandRequest GameFacade::prepare_command(const std::string& line) const
 bool GameFacade::execute_command(
     CommandRequest request,
     std::ostream& output,
-    bool* state_changed)
+    bool* state_changed,
+    bool* status_requested)
 {
     if (request.type == CommandRequestType::quit)
     {
@@ -393,7 +394,14 @@ bool GameFacade::execute_command(
         print_help(output);
         return true;
     case CommandRequestType::status:
-        print_status(output);
+        if (status_requested != nullptr)
+        {
+            *status_requested = true;
+        }
+        else
+        {
+            print_status(output);
+        }
         return true;
     case CommandRequestType::log:
         if (event_log != nullptr)
