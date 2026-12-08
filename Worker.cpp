@@ -1,5 +1,7 @@
 #include "Worker.h"
 
+#include <algorithm>
+#include <limits>
 #include <optional>
 
 #include "EventType.h"
@@ -122,8 +124,7 @@ int Worker::get_free_carry_capacity() const
 
 bool Worker::start_gathering(
     ResourceType resource,
-    COORD target,
-    int work_required
+    COORD target
 )
 {
     if (resource != ResourceType::wood &&
@@ -132,19 +133,19 @@ bool Worker::start_gathering(
         return false;
     }
 
-    if (!start_task(
-        WorkerTaskType::gathering_wood,
-        target,
-        work_required))
+    if (!is_alive() || is_busy() || !has_free_capacity() ||
+        target.X < 0 || target.Y < 0)
     {
         return false;
     }
 
-    if (resource == ResourceType::stone)
-    {
-        current_task = WorkerTaskType::gathering_stone;
-    }
-
+    current_task = resource == ResourceType::wood
+        ? WorkerTaskType::gathering_wood
+        : WorkerTaskType::gathering_stone;
+    ++task_generation;
+    task_target = target;
+    task_progress = 0;
+    required_progress = 0;
     return true;
 }
 
@@ -320,7 +321,16 @@ int Worker::collect_resource(ResourceType resource, int amount)
         return 0;
     }
 
-    return carried_resources.add_resource(resource, amount);
+    const int collected = carried_resources.add_resource(resource, amount);
+    if (collected > 0 && is_gathering_task(current_task))
+    {
+        const long long new_progress =
+            static_cast<long long>(task_progress) + collected;
+        task_progress = static_cast<int>((std::min)(
+            new_progress,
+            static_cast<long long>((std::numeric_limits<int>::max)())));
+    }
+    return collected;
 }
 
 int Worker::transfer_resources_to(ResourceStorage& destination)

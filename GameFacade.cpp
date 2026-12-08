@@ -114,7 +114,7 @@ void GameFacade::print_help(std::ostream& output) const
         << "  train <producer_id> <unit_type> <x> <y>\n"
         << "  build <building_type> <worker_id> <x> <y>\n"
         << "  upgrade <building_id> <worker_id> <wood> <stone> <work>\n"
-        << "  gather <worker_id> <wood|stone> <x> <y> <work>\n"
+        << "  gather <worker_id> <wood|stone> <x> <y>\n"
         << "  collect <worker_id> <wood|stone> <amount>\n"
         << "  cancel <worker_id> | distribute <worker_id>\n"
         << "  research <laboratory_id> <health|cannoneer|samurai> <work>\n"
@@ -234,7 +234,12 @@ void GameFacade::print_status(std::ostream& output) const
             {
                 output << " task="
                     << worker_task_name(worker->get_current_task());
-                if (worker->is_busy() &&
+                if (worker->get_current_task() == WorkerTaskType::gathering_wood ||
+                    worker->get_current_task() == WorkerTaskType::gathering_stone)
+                {
+                    output << " gathered=" << worker->get_task_progress();
+                }
+                else if (worker->is_busy() &&
                     worker->get_current_task() != WorkerTaskType::building)
                 {
                     output << ' ' << worker->get_task_progress() << '/'
@@ -370,9 +375,18 @@ CommandRequest GameFacade::prepare_command(const std::string& line) const
     request.command = command_chain.create_command(game, arguments);
     if (request.command == nullptr)
     {
-        request.error_message = arguments[0] == "build"
-            ? "Usage: build <barracks|warehouse|hospital|laboratory> <worker_id> <x> <y>"
-            : "Unknown command or invalid arguments. Type 'help'.";
+        if (arguments[0] == "build")
+        {
+            request.error_message = "Usage: build <barracks|warehouse|hospital|laboratory> <worker_id> <x> <y>";
+        }
+        else if (arguments[0] == "gather")
+        {
+            request.error_message = "Usage: gather <worker_id> <wood|stone> <x> <y>";
+        }
+        else
+        {
+            request.error_message = "Unknown command or invalid arguments. Type 'help'.";
+        }
         return request;
     }
     request.type = CommandRequestType::game_command;

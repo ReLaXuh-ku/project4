@@ -233,6 +233,9 @@
     <ClInclude Include="BuildingConstructionConfig.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
+    <ClInclude Include="ResourceGatheringConfig.h">
+      <Filter>Файлы заголовков</Filter>
+    </ClInclude>
     <ClInclude Include="InputThread.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>

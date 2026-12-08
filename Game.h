@@ -56,6 +56,7 @@ private:
     std::shared_ptr<Base> find_base_for_building(
         const Building& building
     ) const;
+    int get_available_storage_capacity(bool is_player) const;
 
     bool register_unit(
         const std::shared_ptr<Unit>& unit,
@@ -110,8 +111,7 @@ public:
     bool start_gathering(
         int worker_id,
         ResourceType resource,
-        COORD target,
-        int required_work
+        COORD target
     );
 
     int collect_resource(

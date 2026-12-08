@@ -21,6 +21,7 @@
 #include "NeutralObject.h"
 #include "PlayerUpgrades.h"
 #include "ResourceStorage.h"
+#include "ResourceGatheringConfig.h"
 #include "Spy.h"
 #include "Unit.h"
 #include "UnitFactories.h"
@@ -206,6 +207,31 @@ std::shared_ptr<Base> Game::find_base_for_building(
 ) const
 {
     return find_base(building.is_player_building());
+}
+
+int Game::get_available_storage_capacity(bool is_player) const
+{
+    const std::shared_ptr<Base> base = find_base(is_player);
+    if (base == nullptr)
+    {
+        return 0;
+    }
+
+    const long long free_capacity = base->get_total_storage_free_capacity();
+    long long carried_amount = 0;
+    for (int unit_id : get_unit_ids())
+    {
+        const std::shared_ptr<Worker> worker =
+            std::dynamic_pointer_cast<Worker>(get_unit(unit_id));
+        if (worker != nullptr && worker->is_alive() &&
+            worker->is_player_unit() == is_player)
+        {
+            carried_amount += worker->get_total_carried_amount();
+        }
+    }
+
+    return static_cast<int>((std::max)(
+        0LL, free_capacity - carried_amount));
 }
 
 bool Game::register_unit(
@@ -917,13 +943,69 @@ bool Game::advance_worker_task(int worker_id, int work_amount)
 
     if (is_gathering_task(task))
     {
-        const int wood_before = worker->get_storage().get_amount(ResourceType::wood);
-        const int stone_before = worker->get_storage().get_amount(ResourceType::stone);
-        const bool completed = worker->advance_task_progress(work_amount);
-        const bool succeeded = !completed || worker->finish_task();
-        log_transferred_resources(log_mediator, worker_id, wood_before,
-            stone_before, worker->get_storage());
-        return succeeded;
+        const ResourceType resource = task == WorkerTaskType::gathering_wood
+            ? ResourceType::wood : ResourceType::stone;
+        const COORD target = worker->get_task_target();
+        const bool is_player = worker->is_player_unit();
+
+        const auto finish_gathering = [this, &worker, worker_id]()
+        {
+            const int wood_before =
+                worker->get_storage().get_amount(ResourceType::wood);
+            const int stone_before =
+                worker->get_storage().get_amount(ResourceType::stone);
+            const bool finished = worker->finish_task();
+            if (finished)
+            {
+                log_transferred_resources(log_mediator, worker_id,
+                    wood_before, stone_before, worker->get_storage());
+            }
+            return finished;
+        };
+
+        const int available_side_capacity =
+            get_available_storage_capacity(is_player);
+        if (available_side_capacity <= 0 || !worker->has_free_capacity())
+        {
+            if (!finish_gathering())
+            {
+                return false;
+            }
+            if (worker->is_alive() && worker->has_free_capacity() &&
+                get_available_storage_capacity(is_player) > 0)
+            {
+                worker->start_gathering(resource, target);
+            }
+            return true;
+        }
+
+        const int amount = (std::min)(
+            resource_gathering_config::amount_per_tick,
+            (std::min)(worker->get_free_carry_capacity(),
+                available_side_capacity));
+        if (amount <= 0 || collect_resource(worker_id, resource, amount) <= 0)
+        {
+            if (!finish_gathering())
+            {
+                return false;
+            }
+            return true;
+        }
+
+        if (!worker->has_free_capacity() ||
+            get_available_storage_capacity(is_player) <= 0)
+        {
+            if (!finish_gathering())
+            {
+                return false;
+            }
+            if (worker->is_alive() && worker->has_free_capacity() &&
+                get_available_storage_capacity(is_player) > 0)
+            {
+                worker->start_gathering(resource, target);
+            }
+        }
+        return true;
     }
 
     if (task != WorkerTaskType::building &&
@@ -1024,8 +1106,7 @@ bool Game::advance_worker_task(int worker_id, int work_amount)
 bool Game::start_gathering(
     int worker_id,
     ResourceType resource,
-    COORD target,
-    int required_work
+    COORD target
 )
 {
     std::shared_ptr<Worker> worker =
@@ -1035,12 +1116,13 @@ bool Game::start_gathering(
         !worker->is_alive() ||
         worker->is_busy() ||
         !worker->has_free_capacity() ||
+        get_available_storage_capacity(worker->is_player_unit()) <= 0 ||
         !field.is_valid_position(target))
     {
         return false;
     }
 
-    return worker->start_gathering(resource, target, required_work);
+    return worker->start_gathering(resource, target);
 }
 
 int Game::collect_resource(

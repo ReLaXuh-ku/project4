@@ -136,6 +136,28 @@ int Base::get_free_capacity() const
     return storage.get_free_capacity();
 }
 
+int Base::get_total_storage_free_capacity() const
+{
+    if (!is_alive())
+    {
+        return 0;
+    }
+
+    int free_capacity = storage.get_free_capacity();
+    for (const auto& weak_warehouse : warehouses)
+    {
+        const std::shared_ptr<Warehouse> warehouse = weak_warehouse.lock();
+        if (warehouse != nullptr && warehouse->is_alive() &&
+            warehouse->is_completed() &&
+            warehouse->is_player_owner() == is_player_owner())
+        {
+            free_capacity = safe_add(
+                free_capacity, warehouse->get_free_capacity());
+        }
+    }
+    return free_capacity;
+}
+
 int Base::get_resource_amount(ResourceType type) const
 {
     return storage.get_amount(type);

@@ -73,6 +73,7 @@ public:
     bool is_player_owner() const override;
 
     int get_free_capacity() const;
+    int get_total_storage_free_capacity() const;
     int get_resource_amount(ResourceType type) const;
 
     int add_resource(ResourceType type, int amount);

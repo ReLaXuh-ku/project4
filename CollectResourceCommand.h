@@ -12,7 +12,6 @@ private:
     ResourceType resource_type;
     int target_x;
     int target_y;
-    int required_work;
 
 public:
     CollectResourceCommand(
@@ -20,8 +19,7 @@ public:
         int worker_id,
         ResourceType resource_type,
         int target_x,
-        int target_y,
-        int required_work
+        int target_y
     );
 
     bool execute() override;

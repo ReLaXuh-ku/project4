@@ -68,8 +68,7 @@ public:
 
     bool start_gathering(
         ResourceType resource,
-        COORD target,
-        int work_required
+        COORD target
     );
 
     bool start_building(COORD target);

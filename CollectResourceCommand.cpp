@@ -10,15 +10,13 @@ CollectResourceCommand::CollectResourceCommand(
     int worker_id,
     ResourceType resource_type,
     int target_x,
-    int target_y,
-    int required_work
+    int target_y
 )
     : game(game),
     worker_id(worker_id),
     resource_type(resource_type),
     target_x(target_x),
-    target_y(target_y),
-    required_work(required_work)
+    target_y(target_y)
 {
 }
 
@@ -34,7 +32,6 @@ bool CollectResourceCommand::execute()
     return game.start_gathering(
         worker_id,
         resource_type,
-        COORD{ static_cast<SHORT>(target_x), static_cast<SHORT>(target_y) },
-        required_work
+        COORD{ static_cast<SHORT>(target_x), static_cast<SHORT>(target_y) }
     );
 }

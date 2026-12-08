@@ -198,6 +198,7 @@
     <ClInclude Include="ThreadSafeQueue.h" />
     <ClInclude Include="CommandRequest.h" />
     <ClInclude Include="BuildingConstructionConfig.h" />
+    <ClInclude Include="ResourceGatheringConfig.h" />
     <ClInclude Include="InputThread.h" />
     <ClInclude Include="CommandThread.h" />
     <ClInclude Include="GameThread.h" />

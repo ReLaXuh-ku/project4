@@ -199,12 +199,12 @@ CommandChain::CommandChain()
     });
 
     add_handler("gather", [](Game& game, const auto& args) -> std::unique_ptr<Command> {
-        int worker = 0, x = 0, y = 0, work = 0;
+        int worker = 0, x = 0, y = 0;
         ResourceType type;
-        if (args.size() != 6 || !parse_integer(args[1], worker) ||
+        if (args.size() != 5 || !parse_integer(args[1], worker) ||
             !parse_resource_type(args[2], type) || !parse_integer(args[3], x) ||
-            !parse_integer(args[4], y) || !parse_integer(args[5], work)) return nullptr;
-        return std::make_unique<CollectResourceCommand>(game, worker, type, x, y, work);
+            !parse_integer(args[4], y)) return nullptr;
+        return std::make_unique<CollectResourceCommand>(game, worker, type, x, y);
     });
 
     add_handler("cancel", [](Game& game, const auto& args) -> std::unique_ptr<Command> {
