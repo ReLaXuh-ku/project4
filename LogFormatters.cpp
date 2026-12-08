@@ -38,15 +38,62 @@ std::string json_escape(const std::string& value)
 }
 std::string csv(const std::string& value)
 {
-    if (value.find_first_of(",\"\r\n") == std::string::npos) return value;
+    std::string single_line;
+    single_line.reserve(value.size());
+    for (std::size_t index = 0; index < value.size(); ++index)
+    {
+        if (value[index] == '\r')
+        {
+            if (index + 1 < value.size() && value[index + 1] == '\n')
+            {
+                ++index;
+            }
+            single_line += "\\n";
+        }
+        else if (value[index] == '\n')
+        {
+            single_line += "\\n";
+        }
+        else
+        {
+            single_line += value[index];
+        }
+    }
+    if (single_line.find_first_of(",\"") == std::string::npos) return single_line;
     std::string escaped = "\"";
-    for (char ch : value) { if (ch == '"') escaped += "\"\""; else escaped += ch; }
+    for (char ch : single_line) { if (ch == '"') escaped += "\"\""; else escaped += ch; }
     return escaped + '"';
 }
+std::string single_line(const std::string& value)
+{
+    std::string escaped;
+    escaped.reserve(value.size());
+    for (std::size_t index = 0; index < value.size(); ++index)
+    {
+        if (value[index] == '\r')
+        {
+            if (index + 1 < value.size() && value[index + 1] == '\n')
+            {
+                ++index;
+            }
+            escaped += "\\n";
+        }
+        else if (value[index] == '\n')
+        {
+            escaped += "\\n";
+        }
+        else
+        {
+            escaped += value[index];
+        }
+    }
+    return escaped;
 }
-std::string TextFormatter::format(const LogEvent& e) const { return time_string(e) + " [" + level_name(e.level) + "] [" + source_name(e.source) + "] " + e.message; }
+}
+std::string TextFormatter::format(const LogEvent& e) const { return time_string(e) + " [" + level_name(e.level) + "] [" + source_name(e.source) + "] " + single_line(e.message); }
 std::string JsonFormatter::format(const LogEvent& e) const { return "{\"timestamp\":\"" + time_string(e) + "\",\"level\":\"" + level_name(e.level) + "\",\"source\":\"" + source_name(e.source) + "\",\"message\":\"" + json_escape(e.message) + "\"}"; }
 std::string CsvFormatter::format(const LogEvent& e) const { return csv(time_string(e)) + ',' + csv(level_name(e.level)) + ',' + csv(source_name(e.source)) + ',' + csv(e.message); }
+std::string CsvFormatter::header() const { return "timestamp,level,source,message"; }
 std::shared_ptr<ILogFormatter> FormatterFactory::create(const std::string& id)
 {
     if (id == "text") return std::make_shared<TextFormatter>();

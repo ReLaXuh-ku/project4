@@ -451,7 +451,7 @@ bool GameFacade::execute_command(
             else if (sink == "file")
             {
                 logging_proxy->set_logger(std::make_unique<FileLogger>(
-                    "game.log"));
+                    "game.txt"));
             }
             else
             {

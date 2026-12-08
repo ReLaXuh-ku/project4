@@ -6,6 +6,7 @@
 class ConsoleLogger : public ILogger
 {
     std::shared_ptr<ILogFormatter> formatter; std::mutex mutex; std::ostream& output;
+    bool header_written;
 public:
     explicit ConsoleLogger(std::ostream& output);
     void log(const LogEvent& event) override;
@@ -13,7 +14,8 @@ public:
 };
 class FileLogger : public ILogger
 {
-    std::shared_ptr<ILogFormatter> formatter; std::mutex mutex; std::ofstream output;
+    std::shared_ptr<ILogFormatter> formatter; std::mutex mutex;
+    bool header_written; std::ofstream output;
 public:
     explicit FileLogger(const std::string& path);
     void log(const LogEvent& event) override;
