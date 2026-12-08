@@ -219,75 +219,52 @@ bool Field::place_neutral_object(
     return cell->set_neutral_object(std::move(object));
 }
 
-bool Field::move_unit(
+bool Field::find_route(
     COORD start_position,
-    COORD target_position
-)
+    COORD target_position,
+    const Unit& unit,
+    std::vector<COORD>& route,
+    COORD& reachable_target
+) const
 {
-    if (!is_inside(start_position) ||
-        !is_inside(target_position) ||
-        are_equal(start_position, target_position))
+    route.clear();
+    reachable_target = start_position;
+    if (!is_inside(start_position))
     {
         return false;
     }
 
-    FieldCell& start_cell =
-        grid[start_position.Y][start_position.X];
-
-    std::shared_ptr<Unit> unit = start_cell.get_unit();
-
-    if (unit == nullptr ||
-        !unit->is_alive() ||
-        !are_equal(unit->get_position(), start_position))
-    {
-        return false;
-    }
-
-    const int speed = unit->get_speed_value();
-
-    if (speed <= 0)
+    const FieldCell& start_cell = grid[start_position.Y][start_position.X];
+    if (start_cell.get_unit() == nullptr ||
+        start_cell.get_unit().get() != &unit || !unit.is_alive() ||
+        !are_equal(unit.get_position(), start_position))
     {
         return false;
     }
 
     std::vector<std::vector<bool>> visited(
-        height,
-        std::vector<bool>(width, false)
-    );
-
+        height, std::vector<bool>(width, false));
     std::vector<std::vector<COORD>> parent(
-        height,
-        std::vector<COORD>(
-            width,
-            COORD{ -1, -1 }
-        )
-    );
-
+        height, std::vector<COORD>(width, COORD{ -1, -1 }));
     std::queue<COORD> pending;
-
     pending.push(start_position);
     visited[start_position.Y][start_position.X] = true;
 
-    COORD best_position = start_position;
-
-    int best_distance =
-        get_manhattan_distance(start_position, target_position);
-
+    int best_distance = get_manhattan_distance(start_position, target_position);
+    bool target_reached = false;
     while (!pending.empty())
     {
         const COORD current = pending.front();
         pending.pop();
-
         if (are_equal(current, target_position))
         {
-            best_position = current;
+            reachable_target = current;
+            target_reached = true;
             break;
         }
 
-        const FieldCell& current_cell =
-            grid[current.Y][current.X];
-
-        if (!current_cell.get_terrain().can_leave(*unit))
+        const FieldCell& current_cell = grid[current.Y][current.X];
+        if (!current_cell.get_terrain().can_leave(unit))
         {
             continue;
         }
@@ -296,128 +273,118 @@ bool Field::move_unit(
         {
             const int next_x = current.X + direction.X;
             const int next_y = current.Y + direction.Y;
-
-            if (next_x < 0 || next_y < 0 ||
-                next_x >= width || next_y >= height)
+            if (next_x < 0 || next_y < 0 || next_x >= width || next_y >= height)
             {
                 continue;
             }
 
-            const COORD next_position =
-            {
-                static_cast<SHORT>(next_x),
-                static_cast<SHORT>(next_y)
+            const COORD next_position{
+                static_cast<SHORT>(next_x), static_cast<SHORT>(next_y)
             };
-
             if (visited[next_y][next_x])
             {
                 continue;
             }
 
-            FieldCell& next_cell = grid[next_y][next_x];
-
+            const FieldCell& next_cell = grid[next_y][next_x];
             if (!next_cell.can_place_unit() ||
-                !next_cell.get_terrain().can_enter(*unit))
+                !next_cell.get_terrain().can_enter(unit))
             {
                 continue;
             }
 
             visited[next_y][next_x] = true;
             parent[next_y][next_x] = current;
-
             pending.push(next_position);
 
             const int distance =
-                get_manhattan_distance(
-                    next_position,
-                    target_position
-                );
-
+                get_manhattan_distance(next_position, target_position);
             if (distance < best_distance)
             {
                 best_distance = distance;
-                best_position = next_position;
+                reachable_target = next_position;
             }
         }
     }
 
-    if (are_equal(best_position, start_position))
+    if (target_reached)
+    {
+        reachable_target = target_position;
+    }
+    if (are_equal(reachable_target, start_position))
     {
         return false;
     }
 
-    std::vector<COORD> path;
-    COORD current = best_position;
-
+    COORD current = reachable_target;
     while (!are_equal(current, start_position))
     {
-        path.push_back(current);
-
-        const COORD previous =
-            parent[current.Y][current.X];
-
+        route.push_back(current);
+        const COORD previous = parent[current.Y][current.X];
         if (previous.X < 0 || previous.Y < 0)
         {
+            route.clear();
             return false;
         }
-
         current = previous;
     }
 
-    std::reverse(path.begin(), path.end());
+    std::reverse(route.begin(), route.end());
+    return !route.empty();
+}
 
-    const std::size_t steps =
-        (std::min)(
-            path.size(),
-            static_cast<std::size_t>(speed)
-            );
-
-    if (steps == 0)
+bool Field::can_move_unit_to(
+    COORD start_position,
+    COORD next_position,
+    const Unit& unit
+) const
+{
+    if (!is_inside(start_position) || !is_inside(next_position) ||
+        get_manhattan_distance(start_position, next_position) != 1)
     {
         return false;
     }
 
-    const COORD final_position = path[steps - 1];
+    const FieldCell& start_cell = grid[start_position.Y][start_position.X];
+    const FieldCell& next_cell = grid[next_position.Y][next_position.X];
+    return start_cell.get_unit() != nullptr &&
+        start_cell.get_unit().get() == &unit && unit.is_alive() &&
+        are_equal(unit.get_position(), start_position) &&
+        start_cell.get_terrain().can_leave(unit) &&
+        next_cell.can_place_unit() &&
+        next_cell.get_terrain().can_enter(unit);
+}
 
-    FieldCell& destination_cell =
-        grid[final_position.Y][final_position.X];
-
-    if (!destination_cell.can_place_unit() ||
-        !destination_cell.get_terrain().can_enter(*unit))
+bool Field::move_unit_one_step(
+    COORD start_position,
+    COORD next_position
+)
+{
+    if (!is_inside(start_position) || !is_inside(next_position))
     {
         return false;
     }
 
-    if (!start_cell.get_terrain().can_leave(*unit))
+    FieldCell& start_cell = grid[start_position.Y][start_position.X];
+    std::shared_ptr<Unit> unit = start_cell.get_unit();
+    if (unit == nullptr || !can_move_unit_to(start_position, next_position, *unit))
     {
         return false;
     }
 
-    // —начала обновл€ем координату юнита, чтобы она совпадала
-    // с координатой клетки назначени€.
-    unit->move_to(final_position);
-
-    if (!are_equal(unit->get_position(), final_position))
-    {
-        return false;
-    }
-
-    std::shared_ptr<Unit> moving_unit =
-        start_cell.remove_unit();
-
+    FieldCell& next_cell = grid[next_position.Y][next_position.X];
+    std::shared_ptr<Unit> moving_unit = start_cell.remove_unit();
     if (moving_unit == nullptr)
     {
-        unit->move_to(start_position);
-        start_cell.set_unit(unit);
         return false;
     }
 
-    if (!destination_cell.set_unit(moving_unit))
+    moving_unit->move_to(next_position);
+    if (!next_cell.set_unit(moving_unit))
     {
         moving_unit->move_to(start_position);
         start_cell.set_unit(std::move(moving_unit));
         return false;
     }
-
     return true;
 }

@@ -2,7 +2,10 @@
 
 #include <Windows.h>
 #include <array>
+#include <cstdint>
 #include <memory>
+#include <string>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 
@@ -30,6 +33,15 @@ class Game
 private:
     class EventRelay;
 
+    struct MovementTask
+    {
+        COORD requested_target;
+        COORD reachable_target;
+        std::vector<COORD> route;
+        std::size_t next_step;
+        std::uint64_t generation;
+    };
+
     GameMediator mediator;
     LogMediator log_mediator;
     Field field;
@@ -39,6 +51,8 @@ private:
 
     std::unordered_map<int, std::weak_ptr<Unit>> units;
     std::unordered_map<int, std::weak_ptr<Building>> buildings;
+    std::unordered_map<int, MovementTask> movement_tasks;
+    std::unordered_map<int, std::uint64_t> movement_generations;
 
     std::unordered_map<UnitType, std::unique_ptr<UnitFactory>> unit_factories;
     std::unordered_map<BuildingType, std::unique_ptr<BuildingFactory>> building_factories;
@@ -91,6 +105,10 @@ public:
     );
 
     bool move_unit(int unit_id, COORD target_position);
+    std::vector<std::pair<int, std::uint64_t>> get_movement_snapshot() const;
+    bool advance_unit_movement(
+        int unit_id, std::uint64_t generation, std::string& notification);
+    bool get_movement_target(int unit_id, COORD& target) const;
     bool attack(int attacker_id, int target_id);
 
     int build_building(

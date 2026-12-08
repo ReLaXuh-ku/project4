@@ -84,6 +84,8 @@ Game::Game(int width, int height)
     next_object_id(1),
     units(),
     buildings(),
+    movement_tasks(),
+    movement_generations(),
     unit_factories(),
     building_factories(),
     base_factory(std::make_unique<BaseFactory>()),
@@ -312,6 +314,7 @@ void Game::remove_unit_from_field(const GameEvent& event)
         cell->remove_unit();
     }
 
+    movement_tasks.erase(event.unit_id.value());
     units.erase(event.unit_id.value());
 }
 
@@ -629,28 +632,152 @@ int Game::create_unit(
 bool Game::move_unit(int unit_id, COORD target_position)
 {
     std::shared_ptr<Unit> unit = find_unit(unit_id);
-
     if (unit == nullptr || !unit->is_alive())
+    {
+        log_mediator.notify(LogEvent(LogLevel::error, LogSource::unit,
+            "Cannot move unit #" + std::to_string(unit_id) +
+            ": unit is unavailable."));
+        return false;
+    }
+
+    std::vector<COORD> route;
+    COORD reachable_target{};
+    if (!field.find_route(unit->get_position(), target_position, *unit,
+        route, reachable_target))
+    {
+        log_mediator.notify(LogEvent(LogLevel::error, LogSource::unit,
+            "Cannot move unit #" + std::to_string(unit_id) +
+            ": no reachable cell advances toward the target."));
+        return false;
+    }
+
+    std::uint64_t& generation = movement_generations[unit_id];
+    ++generation;
+    if (generation == 0)
+    {
+        ++generation;
+    }
+    movement_tasks[unit_id] = MovementTask{
+        target_position, reachable_target, std::move(route), 0, generation
+    };
+
+    std::string message = "Unit #" + std::to_string(unit_id) +
+        " started moving toward (" + std::to_string(target_position.X) + "," +
+        std::to_string(target_position.Y) + ")";
+    if (reachable_target.X != target_position.X ||
+        reachable_target.Y != target_position.Y)
+    {
+        message += "; closest reachable destination is (" +
+            std::to_string(reachable_target.X) + "," +
+            std::to_string(reachable_target.Y) + ")";
+    }
+    log_mediator.notify(LogEvent(LogLevel::info, LogSource::unit, message));
+    return true;
+}
+
+std::vector<std::pair<int, std::uint64_t>> Game::get_movement_snapshot() const
+{
+    std::vector<std::pair<int, std::uint64_t>> snapshot;
+    snapshot.reserve(movement_tasks.size());
+    for (const auto& entry : movement_tasks)
+    {
+        snapshot.emplace_back(entry.first, entry.second.generation);
+    }
+    std::sort(snapshot.begin(), snapshot.end());
+    return snapshot;
+}
+
+bool Game::advance_unit_movement(
+    int unit_id, std::uint64_t generation, std::string& notification)
+{
+    auto task_iterator = movement_tasks.find(unit_id);
+    std::shared_ptr<Unit> unit = find_unit(unit_id);
+    if (task_iterator == movement_tasks.end() || unit == nullptr ||
+        !unit->is_alive() || task_iterator->second.generation != generation)
     {
         return false;
     }
 
-    const bool moved = field.move_unit(unit->get_position(), target_position);
-    if (moved)
+    MovementTask& task = task_iterator->second;
+    int remaining_steps = unit->get_speed_value();
+    if (remaining_steps <= 0)
     {
-        log_mediator.notify(LogEvent(LogLevel::info, LogSource::unit,
-            "Unit #" + std::to_string(unit_id) + " moved to (" +
-            std::to_string(target_position.X) + "," +
-            std::to_string(target_position.Y) + ")"));
-        const FieldCell* destination = field.get_cell(target_position);
-        if (destination != nullptr && destination->get_terrain().get_symbol() != '*')
+        return false;
+    }
+    bool moved = false;
+    while (remaining_steps > 0)
+    {
+        if (task.next_step >= task.route.size())
         {
-            log_mediator.notify(LogEvent(LogLevel::info, LogSource::environment,
-                "Unit #" + std::to_string(unit_id) + " entered terrain '" +
-                destination->get_terrain().get_symbol() + "'"));
+            const bool exact_target = task.reachable_target.X == task.requested_target.X &&
+                task.reachable_target.Y == task.requested_target.Y;
+            notification = "Unit #" + std::to_string(unit_id) +
+                (exact_target ? " reached its destination." :
+                    " stopped at the closest reachable destination.");
+            log_mediator.notify(LogEvent(LogLevel::info, LogSource::unit,
+                notification));
+            movement_tasks.erase(task_iterator);
+            return true;
+        }
+
+        const COORD next_position = task.route[task.next_step];
+        if (!field.can_move_unit_to(unit->get_position(), next_position, *unit))
+        {
+            std::vector<COORD> new_route;
+            COORD new_reachable_target{};
+            if (!field.find_route(unit->get_position(), task.requested_target,
+                *unit, new_route, new_reachable_target))
+            {
+                notification = "Unit #" + std::to_string(unit_id) +
+                    " stopped: no route to a reachable destination remains.";
+                log_mediator.notify(LogEvent(LogLevel::error, LogSource::unit,
+                    notification));
+                movement_tasks.erase(task_iterator);
+                return true;
+            }
+            task.route = std::move(new_route);
+            task.reachable_target = new_reachable_target;
+            task.next_step = 0;
+            continue;
+        }
+
+        if (!field.move_unit_one_step(unit->get_position(), next_position))
+        {
+            notification = "Unit #" + std::to_string(unit_id) +
+                " stopped because the next cell became unavailable.";
+            log_mediator.notify(LogEvent(LogLevel::error, LogSource::unit,
+                notification));
+            movement_tasks.erase(task_iterator);
+            return true;
+        }
+        ++task.next_step;
+        --remaining_steps;
+        moved = true;
+        if (task.next_step >= task.route.size())
+        {
+            const bool exact_target = task.reachable_target.X == task.requested_target.X &&
+                task.reachable_target.Y == task.requested_target.Y;
+            notification = "Unit #" + std::to_string(unit_id) +
+                (exact_target ? " reached its destination." :
+                    " stopped at the closest reachable destination.");
+            log_mediator.notify(LogEvent(LogLevel::info, LogSource::unit,
+                notification));
+            movement_tasks.erase(task_iterator);
+            return true;
         }
     }
     return moved;
+}
+
+bool Game::get_movement_target(int unit_id, COORD& target) const
+{
+    const auto iterator = movement_tasks.find(unit_id);
+    if (iterator == movement_tasks.end())
+    {
+        return false;
+    }
+    target = iterator->second.requested_target;
+    return true;
 }
 
 bool Game::attack(int attacker_id, int target_id)

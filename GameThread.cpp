@@ -20,6 +20,7 @@
 namespace
 {
     using ProcessSnapshot = std::vector<std::pair<int, std::uint64_t>>;
+    using MovementSnapshot = std::vector<std::pair<int, std::uint64_t>>;
 
     class ConsoleStateRenderer
     {
@@ -118,6 +119,7 @@ namespace
         Game& game,
         const ProcessSnapshot& worker_snapshot,
         const ProcessSnapshot& research_snapshot,
+        const MovementSnapshot& movement_snapshot,
         bool& state_changed)
     {
         std::vector<std::string> notifications;
@@ -160,6 +162,18 @@ namespace
                 notifications.push_back(
                     "Laboratory #" + std::to_string(building_id) +
                     " finished its research.");
+            }
+        }
+
+        for (const auto& entry : movement_snapshot)
+        {
+            std::string notification;
+            const bool movement_changed = game.advance_unit_movement(
+                entry.first, entry.second, notification);
+            state_changed = movement_changed || state_changed;
+            if (!notification.empty())
+            {
+                notifications.push_back(std::move(notification));
             }
         }
 
@@ -279,11 +293,13 @@ void GameThread::run()
         std::vector<CommandRequest> requests = command_queue.take_pending();
         const ProcessSnapshot worker_snapshot = snapshot_workers(game);
         const ProcessSnapshot research_snapshot = snapshot_research(game);
+        const MovementSnapshot movement_snapshot = game.get_movement_snapshot();
 
         // Quit stops this batch immediately; commands after it remain unexecuted.
         bool continue_running = true;
         bool state_changed = false;
         bool status_requested = false;
+        std::vector<std::string> notifications;
         for (CommandRequest& request : requests)
         {
             std::lock_guard<std::mutex> output_lock(output_mutex);
@@ -299,18 +315,9 @@ void GameThread::run()
 
         if (continue_running && !stopping.load())
         {
-            const std::vector<std::string> notifications = process_timer_tick(
-                game, worker_snapshot, research_snapshot, state_changed);
-            if (!notifications.empty())
-            {
-                std::lock_guard<std::mutex> output_lock(output_mutex);
-                std::cout << "\r\n";
-                for (const std::string& notification : notifications)
-                {
-                    std::cout << notification << '\n';
-                }
-                std::cout << "> " << std::flush;
-            }
+            notifications = process_timer_tick(
+                game, worker_snapshot, research_snapshot, movement_snapshot,
+                state_changed);
         }
 
         if (status_requested ||
@@ -320,6 +327,22 @@ void GameThread::run()
             std::ostringstream state_output;
             facade.print_current_status(state_output);
             state_renderer.render(state_output.str(), std::cout);
+            if (!notifications.empty())
+            {
+                for (const std::string& notification : notifications)
+                {
+                    std::cout << notification << '\n';
+                }
+            }
+            std::cout << "> " << std::flush;
+        }
+        else if (!notifications.empty())
+        {
+            std::lock_guard<std::mutex> output_lock(output_mutex);
+            for (const std::string& notification : notifications)
+            {
+                std::cout << notification << '\n';
+            }
             std::cout << "> " << std::flush;
         }
 

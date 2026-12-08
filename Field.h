@@ -59,8 +59,22 @@ public:
         std::unique_ptr<NeutralObject> object
     );
 
-    bool move_unit(
+    bool find_route(
         COORD start_position,
-        COORD target_position
+        COORD target_position,
+        const Unit& unit,
+        std::vector<COORD>& route,
+        COORD& reachable_target
+    ) const;
+
+    bool can_move_unit_to(
+        COORD start_position,
+        COORD next_position,
+        const Unit& unit
+    ) const;
+
+    bool move_unit_one_step(
+        COORD start_position,
+        COORD next_position
     );
 };

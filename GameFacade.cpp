@@ -228,6 +228,13 @@ void GameFacade::print_status(std::ostream& output) const
                 << unit->get_position().X << ',' << unit->get_position().Y
                 << ") side=" << (unit->is_player_unit() ? "player" : "enemy");
 
+            COORD movement_target{};
+            if (game.get_movement_target(object_id, movement_target))
+            {
+                output << " moving-to=(" << movement_target.X << ','
+                    << movement_target.Y << ')';
+            }
+
             std::shared_ptr<Worker> worker =
                 std::dynamic_pointer_cast<Worker>(unit);
             if (worker != nullptr)
