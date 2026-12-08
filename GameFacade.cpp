@@ -108,7 +108,7 @@ void GameFacade::print_help(std::ostream& output) const
 {
     output << "Commands:\n"
         << "  help | status | log | quit\n"
-        << "  log-format <text|json|csv> | log-sink <console|null|file> [path]\n"
+        << "  log-format <text|json|csv> | log-sink <console|file|null>\n"
         << "  move <unit_id> <x> <y>\n"
         << "  attack <attacker_id> <target_id>\n"
         << "  train <producer_id> <unit_type> <x> <y>\n"
@@ -338,21 +338,16 @@ CommandRequest GameFacade::prepare_command(const std::string& line) const
     }
     if (arguments[0] == "log-sink")
     {
-        if ((arguments.size() >= 2 &&
-                (arguments[1] == "console" || arguments[1] == "null")) ||
-            (arguments.size() == 3 && arguments[1] == "file" &&
-                !arguments[2].empty()))
+        if (arguments.size() == 2 &&
+            (arguments[1] == "console" || arguments[1] == "null" ||
+                arguments[1] == "file"))
         {
             request.type = CommandRequestType::log_sink;
             request.argument = arguments[1];
-            if (arguments[1] == "file")
-            {
-                request.argument += "\n" + arguments[2];
-            }
         }
         else
         {
-            request.error_message = "Usage: log-sink <console|null|file> [path]";
+            request.error_message = "Usage: log-sink <console|file|null>";
         }
         return request;
     }
@@ -416,8 +411,7 @@ bool GameFacade::execute_command(CommandRequest request, std::ostream& output)
     {
         try
         {
-            const std::size_t separator = request.argument.find('\n');
-            const std::string sink = request.argument.substr(0, separator);
+            const std::string& sink = request.argument;
             if (sink == "console")
             {
                 logging_proxy->set_logger(std::make_unique<ConsoleLogger>(std::clog));
@@ -426,14 +420,14 @@ bool GameFacade::execute_command(CommandRequest request, std::ostream& output)
             {
                 logging_proxy->set_logger(std::make_unique<NullLogger>());
             }
-            else if (sink == "file" && separator != std::string::npos)
+            else if (sink == "file")
             {
                 logging_proxy->set_logger(std::make_unique<FileLogger>(
-                    request.argument.substr(separator + 1)));
+                    "game.log"));
             }
             else
             {
-                throw std::invalid_argument("Usage: log-sink <console|null|file> [path]");
+                throw std::invalid_argument("Usage: log-sink <console|file|null>");
             }
             game.get_log_mediator().notify(LogEvent(LogLevel::info, LogSource::user,
                 "Logging sink changed to " + sink));
