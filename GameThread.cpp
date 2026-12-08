@@ -234,7 +234,6 @@ void GameThread::stop()
 
 void GameThread::notify_command_arrival()
 {
-    // The wait predicate ignores queue activity, so this cannot advance a tick.
     tick_condition.notify_all();
 }
 
@@ -288,14 +287,11 @@ void GameThread::run()
 
         tick_lock.unlock();
 
-        // Atomically take the commands present at the tick boundary. Commands
-        // arriving after this extraction belong to the next tick.
         std::vector<CommandRequest> requests = command_queue.take_pending();
         const ProcessSnapshot worker_snapshot = snapshot_workers(game);
         const ProcessSnapshot research_snapshot = snapshot_research(game);
         const MovementSnapshot movement_snapshot = game.get_movement_snapshot();
 
-        // Quit stops this batch immediately; commands after it remain unexecuted.
         bool continue_running = true;
         bool state_changed = false;
         bool status_requested = false;

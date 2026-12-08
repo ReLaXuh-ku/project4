@@ -16,10 +16,10 @@ namespace
 {
     constexpr std::array<COORD, 4> directions =
     {
-        COORD{ 0, -1 }, // вверх
-        COORD{ 1, 0 },  // вправо
-        COORD{ 0, 1 },  // вниз
-        COORD{ -1, 0 }  // влево
+        COORD{ 0, -1 },
+        COORD{ 1, 0 },
+        COORD{ 0, 1 },
+        COORD{ -1, 0 }
     };
 
     int get_manhattan_distance(COORD first, COORD second)

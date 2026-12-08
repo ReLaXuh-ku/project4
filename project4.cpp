@@ -30,7 +30,6 @@ int main()
     CommandThread command_thread(
         input_queue, command_queue, facade,
         [&game_thread]() { game_thread.notify_command_arrival(); });
-    // Keep startup help and status in the same queued execution path.
     InputThread input_thread(input_queue, output_mutex, { "help", "status" });
 
     game_thread.start();

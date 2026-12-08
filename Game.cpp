@@ -403,8 +403,6 @@ int Game::create_base(COORD position, bool is_player)
     bases[owner_index] = new_base;
     buildings.emplace(base_id, new_base);
 
-    // BaseFactory creates a level-one active base for a new game.
-    // The two initial units are placed and registered below.
     const std::array<COORD, 4> directions =
     {
         COORD{ -1, 0 },
